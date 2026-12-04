@@ -1,0 +1,107 @@
+# The NT9856x CNN engine, as measured
+
+Everything nvtc's simulator (`nvtc/sim.py`) and emitter (`nvtc/emit.py`) assume
+about the engine, and how each fact was established. All of it was measured on
+an NT98566 (NA51089) camera running OpenIPC, by programming the engine directly
+with linked-list programs (`nvtc/ll.py`) through the kernel driver `kdrv_ai.ko`
+alone, and comparing its output with numpy on random data. A rule is in this
+file only if every test of it was bit-exact.
+
+The compiled yolov8n (`models.txt`) is the end-to-end check: on the camera all
+89 tensors of the network equal the simulator's, byte for byte, for every image
+tried, in one engine run of 15.3 ms at 640x384.
+
+## Data
+
+- Feature maps are planar: channel `c`, row `y`, column `x` of a `C x H x W`
+  tensor is at `base + c * channel_stride + y * line_stride + x * bytes`. Both
+  strides are registers, so a layer can read or write a channel slice of a
+  bigger buffer: that is how Concat costs nothing.
+- Elements are int8 or int16, signed or not (`IN_SIGNEDNESS`, `OUT0_BITDEPTH`,
+  ...). Image mode (`IN_ISIMAGE`) takes up to four uint8 planes.
+- Weights are an uncompressed stream of signed 12-bit values, least
+  significant bit first, in plain OIHW order:
+  `k = ((oc * CI + ic) * KH + ky) * KW + kx`, as Caffe and ONNX store them,
+  applied as cross-correlation. `FCD_ENC_BIT_LENGTH` is the stream's length in
+  bits and must be a multiple of 64, or the engine stops with a bitstream
+  error.
+- Per output channel, one 64-bit word (`DRAM_SAI5`): bits 0-23 alpha (signed),
+  24-35 mean, 36-47 BN bias, 48-59 conv bias (each signed 12-bit), 60-63
+  unused. With more than 128 output channels the engine reads the conv bias
+  from these words even with BN off, so a layer always gets one word per
+  channel.
+
+## Arithmetic
+
+Every right shift rounds half away from zero. For one convolution layer, in
+order (`nvtc/sim.py`'s `conv_layer` is this, and the tests fit no other order):
+
+    acc = sum(w * x)
+    v   = round(acc >> CONV_SHIFT_ACC)
+    v   = round(v * CONV_OUT_SCALE >> CONV_OUT_SHIFT)
+    v   = v + (conv_bias << CONV_SHIFT_B)
+    v   = leaky(v)                                  if CNN_PREACT_EN
+    v   = v - (mean << BATCHNORM_SHIFT_M)
+    v   = round(v * alpha >> SCALE_SHIFT_ALPHA) + (bn_bias << SCALE_SHIFT_B)
+    v   = round(round(v * c0 >> s0) + round(e * c1 >> s1) >> OUTSHF)   if CNN_ELTWISE_EN (MAX: mode 2)
+    v   = clip16(round(v * ELTWISE_OUT_SCALE >> ELTWISE_OUT_SHIFT))
+    v   = leaky(v)                                  if CNN_ACT_EN
+    v   = round(v * OUT0_SCALE >> OUT0_SHIFT)
+    out = clip8(round(v >> 8))  for int8 output, clip16(v) for int16
+
+    leaky(v) = v >= 0 ? v : round(v * val >> (shift + 7))
+
+The pre-activation sitting before alpha is what lets a residual block
+(`x + leaky(conv(x))`, every C2f bottleneck) be one layer: its bias goes into
+the conv-bias field, and since alpha is positive, `alpha * leaky(z) =
+leaky(alpha * z)`. The second rounding of an int8 output (once at the output
+scale, once for the byte) is real: modelled with one rounding, values at
+x.498 came out one off.
+
+The eltwise input (`e`) is `DRAM_SAI7`, with its own strides (`DRAM_OFSI2/3`).
+
+## Pooling, upsampling
+
+- Pooling runs on the out1 path (`OUT1_EN`, `DRAM_SAO1`) after the
+  convolution: an identity 1x1 convolution in front makes a plain pool. Max
+  pooling with kernel 2 to 5 (`POOL_KERSIZE` 0..3), stride 1 or 2, measured
+  for 2x2/2, 3x3/1, 3x3/2 and 5x5/1. A pad bit per side pads `(k - 1) / 2`,
+  so 5x5 stride 1 pad 2, SPPF's pool, is one layer. int8 out1 carries the
+  value as is.
+- `CNN_MODE = 2` is a nearest upsample by 2, 4 or 8 (`SCALE_UP_RATE` 1..3);
+  the convolution is skipped.
+- Convolution padding is likewise a bit per side meaning `k // 2`. Measured:
+  1x1 and 3x3 at stride 1 and 2, 5x5 at stride 1, up to 2048 output channels.
+
+## One pass at a time: stripes
+
+The engine refuses ("Illegal input size") and writes garbage when one pass
+reads too much. With `H` the input rows of the pass and `Hg` those rounded up
+to 4 (3x3) or 2 (1x1):
+
+- `C * Hg * W <= 129024` bytes of input;
+- 3x3: `Hg * W <= 4096`;
+- 1x1: `ceil(C / 64) * Hg * W <= 2048` (it walks input channels 64 at a time);
+- image mode: `H * W <= 40960`.
+
+A bigger layer is cut into stripes of output rows, each reading its own input
+rows with a halo, the top and bottom pad bits set only at the tensor's edges.
+A striped layer needs `IN_IS_VSTRIPE`: without it the engine ignores the
+channel strides and takes the planes as packed at the stripe's height.
+
+## Linked lists
+
+    update   (8 << 60) | (byte_enable << 44) | (register << 32) | value
+    next     (2 << 60) | (address << 8) | table
+    null     table
+
+Addresses inside a program are physical. Every stripe of every layer is one
+block of updates ending in a jump to the next, so a whole network is one
+trigger; the driver only wants the program's kernel virtual address
+(FORMAT.md).
+
+## Not measured yet
+
+The sigmoid/tanh lookup-table activation, average and global pooling, stripe limits for pooling and upsampling layers bigger than yolov8n
+has (the emitter refuses to stripe an upsample), CONV_SHIFT_ACC above 4, and
+the NUE (fully connected) and NUE2 (preprocessing) engines.

@@ -1,0 +1,41 @@
+# Every pull request: build the models, check the int8 networks against FP32
+# (a subset of the eval images, to keep it short) and that a second compile
+# produces the same bytes. Publishes nothing.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install -q -r requirements.txt
+
+      - name: Build and check (32 eval images)
+        run: EVAL_IMAGES=32 bash scripts/build.sh out
+
+      - name: Reproducible
+        run: |
+          python3 scripts/compile.py out/onnx/yolov8n.onnx out/images/cal again.nvtm
+          cmp out/yolov8n.nvtm again.nvtm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: check
+          path: |
+            out/*.nvtm
+            out/eval.md
+          retention-days: 7

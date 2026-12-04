@@ -39,7 +39,7 @@ equals the simulator's.
 
 ## Build
 
-    pip install -r requirements.txt
+    pip install --require-hashes -r requirements.lock
     bash scripts/build.sh out
 
 downloads the pinned checkpoint and images (`sources.txt`), exports

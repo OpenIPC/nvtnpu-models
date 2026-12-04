@@ -12,6 +12,9 @@ set -euo pipefail
 src=$(cd "$(dirname "$0")/.." && pwd)
 out=$(readlink -f "${1:-$src/out}")
 cache=$src/.cache cal=${CAL_IMAGES:-24} n_eval=${EVAL_IMAGES:-0}
+# Everything generated, fresh: images, models, scores. A reused directory must not
+# feed one run's images or failures into the next, nor leave a model to be published.
+rm -rf "${out:?}/onnx" "${out:?}/images" "$out"/*.nvtm "$out"/*.nvtm.scales.json "$out/eval.md" "$out/failed" "$out/SHA256SUMS"
 mkdir -p "$cache" "$out/onnx" "$out/images/cal" "$out/images/eval"
 
 bash "$src/scripts/fetch.sh" "$src/sources.txt" "$cache"
@@ -28,13 +31,12 @@ fi
 	echo "| model | images | FP32 mAP50 / 50-95 | int8 mAP50 / 50-95 | unmatched at score 0.5, IoU 0.6 | |"
 	echo "|---|---|---|---|---|---|"
 } > "$out/eval.md"
-rc=0
-grep -v '^#' "$src/models.txt" | while read -r name weights h w keep; do
+grep -v '^#' "$src/models.txt" | while read -r name weights h w keep coco; do
 	[ -n "$name" ] || continue
 	python3 "$src/scripts/export.py" "$cache/$weights" "$h" "$w" "$keep" "$out/onnx/$name.onnx"
 	python3 "$src/scripts/compile.py" "$out/onnx/$name.onnx" "$out/images/cal" "$out/$name.nvtm"
 	python3 "$src/scripts/eval.py" "$out/onnx/$name.onnx" "$out/$name.nvtm" "$out/images/eval" \
-		"$cache/coco128/labels/train2017" "$out/eval.md" || echo "$name" >> "$out/failed"
+		"$cache/coco128/labels/train2017" "$out/eval.md" "$coco" || echo "$name" >> "$out/failed"
 done
 cat "$out/eval.md"
 [ ! -s "$out/failed" ] || { echo "failed the int8 check: $(cat "$out/failed")"; exit 1; }

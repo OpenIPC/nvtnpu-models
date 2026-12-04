@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - run: pip install -q -r requirements.txt
+      - run: pip install -q --require-hashes -r requirements.lock
 
       - name: Build and check (32 eval images)
         run: EVAL_IMAGES=32 bash scripts/build.sh out

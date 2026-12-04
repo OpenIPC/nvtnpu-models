@@ -80,7 +80,8 @@ def place(nodes, shp, outs, A):
         if t not in member:
             b = 2 if t in outs else 1
             loc[t] = (A.alloc(C * H * W * b), C, H, W, b)
-    for n in nodes:
+    # outermost first, so a Concat that feeds another has its slice before its own inputs are placed
+    for n in reversed(nodes):
         if n.kind == 'concat':
             c0 = 0
             for i in n.ins:

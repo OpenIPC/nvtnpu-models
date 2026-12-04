@@ -29,7 +29,16 @@ jobs:
         with:
           python-version: "3.11"
 
-      - run: pip install -q -r requirements.txt
+      - run: pip install -q --require-hashes -r requirements.lock
+
+      - name: The tag is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "tag $TAG exists already"; exit 1
+          fi
 
       - name: Build
         run: bash scripts/build.sh out

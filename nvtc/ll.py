@@ -37,6 +37,7 @@ class Layer:
 
     def field(self, name, v):
         o, hi, lo = FIELD[name]
+        assert 0 <= v < 1 << (hi - lo + 1), ('value does not fit the field', name, v)
         m = ((1 << (hi - lo + 1)) - 1) << lo
         self.val[o] = (self.val[o] & ~m) | ((v << lo) & m)
 
@@ -60,6 +61,9 @@ def chain(layers, base):
 
     Returns (program bytes, relocations as arena offsets of the commands, each
     or-ed with RELOC_NEXT for a jump)."""
+    # The table index is 8 bits: past 255 it would run into the jump address. What the
+    # engine does with it beyond telling blocks apart has not been measured, so stay in range.
+    assert len(layers) <= 255, ('more than 255 blocks in one program', len(layers))
     size = (len(REGS) + 1) * 8
     out, rel = bytearray(), []
     for i, L in enumerate(layers):

@@ -1,4 +1,7 @@
-# eval.py <model.onnx> <model.nvtm> <eval image dir> <labels dir> <out.md>
+# eval.py <model.onnx> <model.nvtm> <eval image dir> <labels dir> <out.md> <coco ids>
+#
+# <coco ids>: the COCO class of each of the model's class channels, in order
+# (models.txt), so the images' labels are scored against the right channels.
 #
 # Scores the compiled int8 network against its FP32 ONNX on held-out images.
 # The int8 side is nvtc's simulator, which computes what the NT9856x CNN
@@ -31,7 +34,6 @@ from compile import load_image  # noqa: E402
 
 PASS_SCORE, PASS_IOU, MARGIN = 0.5, 0.6, 0.1
 MAX_MAP_DROP, MAX_UNMATCHED = 0.015, 0.05
-COCO_TO_C8 = {0: 0, 1: 1, 2: 2, 3: 3, 5: 4, 7: 5, 15: 6, 16: 7}
 
 
 def decode(outs, h, conf, iou=0.45):
@@ -66,13 +68,13 @@ def overlap(a, b):
     return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
 
 
-def labels(path, H, W):
+def labels(path, H, W, coco):
     gt = []
     if os.path.exists(path):
         for line in open(path):
             c, cx, cy, w, h = map(float, line.split())
-            if int(c) in COCO_TO_C8:
-                gt.append((COCO_TO_C8[int(c)], (cx - w / 2) * W, (cy - h / 2) * H, (cx + w / 2) * W, (cy + h / 2) * H))
+            if int(c) in coco:
+                gt.append((coco[int(c)], (cx - w / 2) * W, (cy - h / 2) * H, (cx + w / 2) * W, (cy + h / 2) * H))
     return np.array(gt).reshape(-1, 5)
 
 
@@ -90,7 +92,8 @@ def tp_matrix(d, gt, iouv):
     return tp
 
 
-def main(onnx_path, nvtm_path, img_dir, label_dir, out_md):
+def main(onnx_path, nvtm_path, img_dir, label_dir, out_md, coco_ids):
+    coco = {int(c): i for i, c in enumerate(coco_ids.split(','))}
     nodes, inp, shape, outs = ir.load(onnx_path)
     scales = json.load(open(nvtm_path + '.scales.json'))
     q = {n.out: quant.qconv(n, scales, outs) for n in nodes if n.kind == 'conv'}
@@ -108,7 +111,7 @@ def main(onnx_path, nvtm_path, img_dir, label_dir, out_md):
             'fp32': [o[0] for o in sess.run(None, {inp: (x.astype(np.float32) / 255)[None]})],
             'int8': [t[o] * scales[o] for o in outs],
         }
-        gt = labels(os.path.join(label_dir, os.path.basename(p)[:-4] + '.txt'), H, W)
+        gt = labels(os.path.join(label_dir, os.path.basename(p)[:-4] + '.txt'), H, W, coco)
         sure, near = {}, {}
         for k, o in dets.items():
             d = np.array(decode(o, H, 0.001)).reshape(-1, 6)
@@ -136,4 +139,4 @@ def main(onnx_path, nvtm_path, img_dir, label_dir, out_md):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:6])
+    main(*sys.argv[1:7])

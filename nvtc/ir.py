@@ -20,6 +20,9 @@ class Node:
 def load(path):
     m = onnx.load(path)
     g = m.graph
+    for i, n in enumerate(g.node):       # fused nodes are tracked by name: every node has one
+        if not n.name:
+            n.name = f'#{i}'
     init = {t.name: numpy_helper.to_array(t) for t in g.initializer}
     for n in g.node:
         if n.op_type == 'Constant':
@@ -45,19 +48,37 @@ def load(path):
                 for gi in range(groups):
                     D[gi * og:(gi + 1) * og, gi * CIG:(gi + 1) * CIG] = W[gi * og:(gi + 1) * og]
                 W = D
-            ks = W.shape[2:]; st = a.get('strides', [1, 1]); pads = a.get('pads', [0, 0, 0, 0])
-            assert st[0] == st[1] and len(set(pads)) == 1, (st, pads)
-            out, act, res = n.output[0], None, None
+            st = a.get('strides', [1, 1]); pads = a.get('pads', [0, 0, 0, 0])
+            assert pads[0] == pads[2] and pads[1] == pads[3], pads
+            out, act, res, preact = n.output[0], None, None, True
+            is_act = lambda m: m.op_type in ('LeakyRelu', 'Relu')
+            slope = lambda m: attr(m).get('alpha', 0.0) if m.op_type == 'LeakyRelu' else 0.0
             u = users.get(out, [])
-            if len(u) == 1 and u[0].op_type in ('LeakyRelu', 'Relu'):
-                act = attr(u[0]).get('alpha', 0.0) if u[0].op_type == 'LeakyRelu' else 0.0
-                done.add(u[0].name); out = u[0].output[0]
+            if len(u) == 1 and is_act(u[0]):
+                # conv, activation, then the residual add (YOLOv8's bottleneck)
+                act = slope(u[0]); done.add(u[0].name); out = u[0].output[0]
                 u2 = users.get(out, [])
                 if len(u2) == 1 and u2[0].op_type == 'Add':
-                    other = [i for i in u2[0].input if i != out][0]
-                    res = other; done.add(u2[0].name); out = u2[0].output[0]
-            nodes.append(Node('conv', [n.input[0]] + ([res] if res else []), out, W=W, b=b, stride=st[0], pad=pads[0], act=act, res=res,
-                              groups=groups))
+                    res = [i for i in u2[0].input if i != out][0]
+                    done.add(u2[0].name); out = u2[0].output[0]
+            elif len(u) == 1 and u[0].op_type == 'Add':
+                # conv, the residual add, then the activation (ResNet's)
+                res = [i for i in u[0].input if i != out][0]; preact = False
+                done.add(u[0].name); out = u[0].output[0]
+                u2 = users.get(out, [])
+                if len(u2) == 1 and is_act(u2[0]):
+                    act = slope(u2[0]); done.add(u2[0].name); out = u2[0].output[0]
+            nodes.append(conv_node([n.input[0]] + ([res] if res else []), out, W, b, (st[0], st[1]), (pads[0], pads[1]),
+                                   act, res, preact))
+        elif n.op_type == 'AveragePool':
+            # a mean over a column of kh rows (kernel (kh, 1), stride (kh, 1),
+            # on kh rows): the engine pools square windows only, so a kh+1 x 1
+            # depthwise convolution over the rows, its first tap 0, and the
+            # row it centres the mean on
+            k = a['kernel_shape']; s_ = a.get('strides', k)
+            assert k[1] == 1 and s_ == k and not any(a.get('pads', [0] * 4)), a
+            C = None
+            nodes.append(Node('avgrows', [n.input[0]], n.output[0], k=k[0]))
         elif n.op_type == 'MaxPool':
             k = a['kernel_shape']; s = a.get('strides', [1, 1]); p = a.get('pads', [0, 0, 0, 0])
             assert k[0] == k[1] and s[0] == s[1] and len(set(p)) == 1
@@ -70,22 +91,192 @@ def load(path):
         elif n.op_type == 'Concat':
             assert a['axis'] == 1
             nodes.append(Node('concat', n.input, n.output[0]))
+        elif n.op_type == 'Slice':
+            # rows and columns of a tensor: a view of it, no work for the engine
+            st_, en_, ax_ = (list(init[x]) for x in n.input[1:4])
+            sp_ = list(init[n.input[4]]) if len(n.input) > 4 else [1] * len(ax_)
+            v = dict(r0=0, rs=1, nr=None, c0=0, nc=None)
+            for s0, e0, ax, sp in zip(st_, en_, ax_, sp_):
+                if ax in (0, 1):
+                    assert s0 == 0 and sp == 1, ('slice over batch or channels', n.name)
+                elif ax == 2:
+                    v.update(r0=int(s0), rs=int(sp), nr=(int(e0), ))
+                elif ax == 3:
+                    assert sp == 1, ('column step', n.name)
+                    v.update(c0=int(s0), nc=(int(e0), ))
+            nodes.append(Node('view', [n.input[0]], n.output[0], **v))
         else:
             raise NotImplementedError(n.op_type)
     inp = g.input[0].name
     shape = [d.dim_value for d in g.input[0].type.tensor_type.shape.dim]
     outs = [o.name for o in g.output]
+    lower(nodes, inp, shape)
     return nodes, inp, shape, outs
 
-def conv_f(x, W, stride, pad):
+
+def conv_node(ins, out, W, b, stride, pad, act, res, preact=True):
+    """A convolution: W (CO, CI, KH, KW), per-axis stride (sh, sw) and pad
+    (ph, pw); act a leaky slope (0: ReLU) or None; res a tensor added either
+    after the activation (preact) or before it."""
+    return Node('conv', ins, out, W=W, b=b, sh=stride[0], sw=stride[1], ph=pad[0], pw=pad[1],
+                stride=stride[0] if stride[0] == stride[1] else None,
+                pad=pad[0] if pad[0] == pad[1] else None, act=act, res=res, preact=preact)
+
+
+def view_node(src, out, r0=0, rs=1, nr=None, c0=0, nc=None, ch0=0, nch=None):
+    """Channels ch0 .. ch0 + nch, rows r0, r0 + rs, ... (nr of them) and
+    columns c0 .. c0 + nc of src, columns outside it reading as zero."""
+    return Node('view', [src], out, r0=r0, rs=rs, nr=nr, c0=c0, nc=nc, ch0=ch0, nch=nch)
+
+
+def shape_of(nodes, inp, shape):
+    """tensor -> (C, H, W), views resolved."""
+    shp = {inp: tuple(shape[1:4])}
+    for n in nodes:
+        C, H, W = shp[n.ins[0]]
+        if n.kind == 'conv':
+            KH, KW = n.W.shape[2:]
+            shp[n.out] = (n.W.shape[0], (H + 2 * n.ph - KH) // n.sh + 1, (W + 2 * n.pw - KW) // n.sw + 1)
+        elif n.kind == 'maxpool':
+            shp[n.out] = (C, (H + 2 * n.p - n.k) // n.s + 1, (W + 2 * n.p - n.k) // n.s + 1)
+        elif n.kind == 'resize':
+            shp[n.out] = (C, 2 * H, 2 * W)
+        elif n.kind == 'concat':
+            shp[n.out] = (sum(shp[i][0] for i in n.ins), H, W)
+        elif n.kind == 'avgrows':
+            shp[n.out] = (C, H // n.k, W)
+        elif n.kind == 'view':
+            if isinstance(n.nr, tuple):        # from a Slice: an end, not a count
+                n.nr = len(range(n.r0, min(n.nr[0], H), n.rs))
+            if isinstance(n.nc, tuple):
+                n.nc = min(n.nc[0], W) - n.c0
+            n.nr = len(range(n.r0, H, n.rs)) if n.nr is None else n.nr
+            n.nc = W - n.c0 if n.nc is None else n.nc
+            n.ch0 = getattr(n, 'ch0', 0)
+            n.nch = C - n.ch0 if getattr(n, 'nch', None) is None else n.nch
+            shp[n.out] = (n.nch, n.nr, n.nc)
+    return shp
+
+
+IN_LIMIT = 129024   # bytes of input one pass may read (HARDWARE.md)
+MAX_KW = 7          # the widest row kernel the engine has (1x7; square ones go to 11)
+TALL_LIMIT = 65536  # bytes of input a pass of a k x 1 kernel reads at most (measured; 3x3 takes 129024)
+
+
+def lower(nodes, inp, shape):
+    """What the engine cannot run as ONNX has it, rewritten into what it can:
+    - a convolution at an uneven stride (sh, sw): at stride 1, then a view
+      that keeps every sh-th row;
+    - a mean over 4 rows (avgrows): two 3 x 1 depthwise convolutions and a
+      view of the row the mean lands on;
+    - a 1 x KW convolution wider than the engine's widest (1 x 7): split in
+      two, one over the columns left of each, one over those right, the
+      second adding the first's result (its residual), on views of the input
+      that reach into zero columns beside it (margins).
+    The engine reads a view's rows at its row offset only with IN_IS_HSTRIPE
+    (emit.py)."""
+    shp = shape_of(nodes, inp, shape)
+    i = 0
+    while i < len(nodes):
+        n = nodes[i]
+        if n.kind == 'conv' and n.sh != n.sw:
+            assert n.sw == 1, ('a column stride', n.out)
+            full = n.out + '#full'
+            v = view_node(full, n.out, rs=n.sh)
+            n.out, n.sh, n.stride = full, 1, 1
+            nodes.insert(i + 1, v)
+        elif n.kind == 'avgrows':
+            # the mean of 4 rows, as two 3 x 1 passes: each row with the next
+            # halved, then rows 0 and 2 of that halved, centred on row 1. One
+            # 5 x 1 pass would be taller than the 4 rows it reads, which the
+            # engine refuses ("Illegal input size", measured).
+            C, H, W = shp[n.ins[0]]
+            assert H == n.k == 4, ('a mean over a column of 4 rows only', n.out)
+            def dw(taps, c):
+                Wt = np.zeros((c, c, 3, 1))
+                for k in range(c):
+                    Wt[k, k, :, 0] = taps
+                return Wt
+            # a pass this tall reads at most 64 KB (measured): channels a group
+            # at a time, each group's result a slice of one buffer (a Concat)
+            cb = max(d for d in range(4, C + 1, 4) if C % d == 0 and d * 4 * W <= TALL_LIMIT)
+            def passes(src, dst, taps, rows, pad):
+                parts, new = [], []
+                for g in range(0, C, cb):
+                    v, o = f'{dst}#in{g}', f'{dst}#{g}'
+                    new += [view_node(src, v, ch0=g, nch=cb, nr=rows),
+                            conv_node([v], o, dw(taps, cb), np.zeros(cb), (1, 1), (pad, 0), None, None)]
+                    parts.append(o)
+                return new + [Node('concat', parts, dst)]
+            # the second pass makes the one row it needs (rows 0..2 in, no
+            # padding): its result is one row high, so it can be written
+            # into a buffer with zero columns beside it (the row kernel's
+            # margins), where only the channel offset counts
+            p1 = n.out + '#pairs'
+            new = passes(n.ins[0], p1, [0, 0.5, 0.5], 4, 1) + passes(p1, n.out, [0.5, 0, 0.5], 3, 0)
+            nodes[i:i + 1] = new
+            i += len(new) - 1
+        elif n.kind == 'conv' and n.W.shape[2] == 1 and n.W.shape[3] > MAX_KW:
+            KW = n.W.shape[3]; h = KW // 2
+            assert n.pw == h and KW <= 2 * MAX_KW - 1 and n.sw == 1, ('row kernel', KW)
+            assert not n.res, ('a split row kernel with its own residual', n.out)
+            C, H, W = shp[n.ins[0]]
+            CO = n.W.shape[0]
+            # A: taps -h .. -h+6 over columns x-h .. x-h+6; B: taps -h+7 .. h
+            WA = np.zeros(n.W.shape[:3] + (MAX_KW,)); WB = np.zeros_like(WA)
+            WA[..., :MAX_KW] = n.W[..., :MAX_KW]
+            WB[..., :KW - MAX_KW] = n.W[..., MAX_KW:]
+            span = W + MAX_KW - 1
+            m = max(h, KW - h)                 # the margins the views reach into
+            # a pass reading through the margins counts 4 rows of each channel's
+            # stride (measured): input channels a group at a time if need be,
+            # each group's sum added to the last's in 16 bits
+            row = W + 2 * m
+            cb = C if C * 4 * row <= IN_LIMIT else max(
+                d for d in range(4, C, 4) if C % d == 0 and d * 4 * row <= IN_LIMIT and CO * d * MAX_KW * 12 % 64 == 0)
+            new, chain = [], None
+            halves = [(-h, WA, np.zeros(CO), None), (-h + MAX_KW, WB, n.b, n.act)]
+            for k, (c0, Wt, b, act) in enumerate(halves):
+                vin = f'{n.out}#{"ab"[k]}_in'
+                new.append(view_node(n.ins[0], vin, c0=c0, nc=span))
+                for g in range(0, C, cb):
+                    last = k == 1 and g + cb == C
+                    src = vin
+                    if cb < C:
+                        src = f'{vin}{g}'
+                        new.append(view_node(vin, src, ch0=g, nch=cb))
+                    out = n.out if last else f'{n.out}#{"ab"[k]}{g}'
+                    c = conv_node([src] + ([chain] if chain else []), out, Wt[:, g:g + cb], b if last else np.zeros(CO),
+                                  (1, 1), (n.ph, 0), act if last else None, chain, preact=False)
+                    c.out16 = not last
+                    new.append(c)
+                    chain = out
+            nodes[i:i + 1] = new
+            i += len(new) - 1
+        i += 1
+        shp = shape_of(nodes, inp, shape)
+
+def wide(nodes, outs):
+    """The tensors kept in 16 bits: the outputs, and a split layer's partial sums."""
+    return set(outs) | {n.out for n in nodes if n.kind == 'conv' and getattr(n, 'out16', False)}
+
+
+def conv_f(x, W, sh, sw, ph, pw):
     CO, CI, KH, KW = W.shape
-    xp = np.pad(x, ((0, 0), (pad, pad), (pad, pad)))
-    H = (xp.shape[1] - KH) // stride + 1; Wd = (xp.shape[2] - KW) // stride + 1
+    xp = np.pad(x, ((0, 0), (ph, ph), (pw, pw)))
+    H = (xp.shape[1] - KH) // sh + 1; Wd = (xp.shape[2] - KW) // sw + 1
     out = np.zeros((CO, H, Wd))
     for ky in range(KH):
         for kx in range(KW):
-            out += np.einsum('oi,ihw->ohw', W[:, :, ky, kx], xp[:, ky:ky + stride * H:stride, kx:kx + stride * Wd:stride], optimize=True)
+            out += np.einsum('oi,ihw->ohw', W[:, :, ky, kx], xp[:, ky:ky + sh * H:sh, kx:kx + sw * Wd:sw], optimize=True)
     return out
+
+
+def window(x, n):
+    """A view's channels, rows and columns of x, columns outside it zero."""
+    m = max(0, -n.c0, n.c0 + n.nc - x.shape[2])
+    xp = np.pad(x[n.ch0:n.ch0 + n.nch], ((0, 0), (0, 0), (m, m)))
+    return xp[:, n.r0:n.r0 + n.rs * n.nr:n.rs, n.c0 + m:n.c0 + m + n.nc]
 
 def maxpool_f(x, k, s, p):
     xp = np.pad(x, ((0, 0), (p, p), (p, p)), constant_values=-np.inf)
@@ -100,9 +291,11 @@ def run_float(nodes, inp, x):
     t = {inp: x}
     for n in nodes:
         if n.kind == 'conv':
-            y = conv_f(t[n.ins[0]], n.W, n.stride, n.pad) + n.b[:, None, None]
+            y = conv_f(t[n.ins[0]], n.W, n.sh, n.sw, n.ph, n.pw) + n.b[:, None, None]
+            if n.res and not n.preact: y = y + t[n.res]
             if n.act is not None: y = np.where(y >= 0, y, y * n.act)
-            if n.res: y = y + t[n.res]
+            if n.res and n.preact: y = y + t[n.res]
+        elif n.kind == 'view': y = window(t[n.ins[0]], n)
         elif n.kind == 'maxpool': y = maxpool_f(t[n.ins[0]], n.k, n.s, n.p)
         elif n.kind == 'resize': y = t[n.ins[0]].repeat(2, 1).repeat(2, 2)
         elif n.kind == 'concat': y = np.concatenate([t[i] for i in n.ins], 0)
@@ -121,7 +314,7 @@ def fold_input_linear(nodes, inp):
     if len(first) != 1:
         return False
     a = first[0]
-    if not (a.kind == 'conv' and a.W.shape[2:] == (1, 1) and a.stride == 1 and a.pad == 0 and a.act is None and not a.res):
+    if not (a.kind == 'conv' and a.W.shape[2:] == (1, 1) and a.sh == a.sw == 1 and a.ph == a.pw == 0 and a.act is None and not a.res):
         return False
     users = [n for n in nodes if a.out in n.ins]
     if len(users) != 1 or users[0].kind != 'conv' or users[0].res:
@@ -135,10 +328,13 @@ def fold_input_linear(nodes, inp):
     return True
 
 
-def scale_input(nodes, inp, k):
-    """The network takes pixels times k (255 for one trained on 0..255): its
-    first convolutions' weights times k, so it takes nvtc's 0..1."""
+def affine_input(nodes, inp, a, c):
+    """The network takes a * x + c of nvtc's 0..1 input x (255, 0 for one
+    trained on pixels; 255/128, -1 for (pixel - 128) / 128): folded into the
+    convolutions that read the input. Exact but for the padding at the
+    picture's edge, where a zero is now a zero pixel."""
     for n in nodes:
         if inp in n.ins:
             assert n.kind == 'conv', n.kind
-            n.W = n.W * k
+            n.b = n.b + c * n.W.sum(axis=(1, 2, 3))
+            n.W = n.W * a

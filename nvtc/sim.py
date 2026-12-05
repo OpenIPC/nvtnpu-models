@@ -7,14 +7,14 @@ def away(v, s):
     if s <= 0: return v << (-s)
     return np.sign(v) * ((np.abs(v) + (1 << (s - 1))) >> s)
 
-def conv_i(x, w, stride, pad):
+def conv_i(x, w, sh, sw, ph, pw):
     CO, CI, KH, KW = w.shape
-    xp = np.pad(x, ((0, 0), (pad, pad), (pad, pad)))
-    H = (xp.shape[1] - KH) // stride + 1; W = (xp.shape[2] - KW) // stride + 1
+    xp = np.pad(x, ((0, 0), (ph, ph), (pw, pw)))
+    H = (xp.shape[1] - KH) // sh + 1; W = (xp.shape[2] - KW) // sw + 1
     out = np.zeros((CO, H, W), np.int64)
     for ky in range(KH):
         for kx in range(KW):
-            out += np.einsum('oi,ihw->ohw', w[:, :, ky, kx], xp[:, ky:ky + stride * H:stride, kx:kx + stride * W:stride], optimize=True)
+            out += np.einsum('oi,ihw->ohw', w[:, :, ky, kx], xp[:, ky:ky + sh * H:sh, kx:kx + sw * W:sw], optimize=True)
     return out
 
 def leaky(v, act):
@@ -23,14 +23,15 @@ def leaky(v, act):
 
 def conv_layer(q, x, e=None):
     n = q.n
-    acc = conv_i(x, q.wq, n.stride, n.pad)
+    acc = conv_i(x, q.wq, n.sh, n.sw, n.ph, n.pw)
     v = acc + (q.cb[:, None, None] << q.CSB)
-    if n.res: v = leaky(v, q.act)                      # pre-activation: after conv bias, before alpha
+    pre = n.res and n.preact and q.act
+    if pre: v = leaky(v, q.act)                        # pre-activation: after conv bias, before alpha
     v = away(v * q.alpha[:, None, None], q.SA) + (q.bnb[:, None, None] << q.SB)
     if n.res:
         v = v + away(e.astype(np.int64) * q.c1, q.s1)
     v = np.clip(v, -32768, 32767)
-    if not n.res and q.act: v = leaky(v, q.act)
+    if not pre and q.act: v = leaky(v, q.act)          # after the residual add, or with none
     if q.out16: return np.clip(v, -32768, 32767)
     return np.clip(away(v, 8), -128, 127)
 
@@ -46,5 +47,6 @@ def run(nodes, q, inp, xq):
                 for kx in range(n.k): y = np.maximum(y, xp[:, ky:ky + n.s * H:n.s, kx:kx + n.s * W:n.s])
         elif n.kind == 'resize': y = t[n.ins[0]].repeat(2, 1).repeat(2, 2)
         elif n.kind == 'concat': y = np.concatenate([t[i] for i in n.ins], 0)
+        elif n.kind == 'view': y = ir.window(t[n.ins[0]], n)
         t[n.out] = y
     return t

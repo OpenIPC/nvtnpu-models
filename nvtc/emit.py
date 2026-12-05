@@ -7,6 +7,8 @@ per-pass limits (HARDWARE.md), and every stripe is one LL block.
 """
 import struct
 
+import os
+
 import numpy as np
 
 from . import ll
@@ -32,7 +34,7 @@ def rows_ok(k, H, W, C, image):
     if C * Hg * W > IN_LIMIT:
         return False
     if image:
-        return H * W <= 40960
+        return Hg * W <= 40960      # rounded rows too: the plate spotter's 416-wide input was refused until they were
     if k == 1:
         return -(-C // 64) * Hg * W <= 2048  # 1x1 walks input channels in groups of 64
     return Hg * W <= 4096
@@ -98,7 +100,10 @@ def place(nodes, shp, outs, A, inp):
             ri = root(i)
             death[ri] = max(death.get(ri, idx), idx)
     end = len(nodes)
-    for t in [inp] + list(outs):
+    # NVTC_SEPARATE=1: every buffer lives the whole run, so a camera's run
+    # leaves every tensor to compare with the simulator (debugging only)
+    keep = list(set(birth) | set(death)) if os.environ.get('NVTC_SEPARATE') else [inp] + list(outs)
+    for t in keep:
         birth[root(t)], death[root(t)] = -1, end
     size = {}
     for t, (C, H, W) in shp.items():

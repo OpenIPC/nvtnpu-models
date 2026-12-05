@@ -8,6 +8,7 @@ import numpy as np
 from . import ir
 
 LEAKY = (819, 6)          # 819 / 2^(6+7) = 0.09998
+RELU = (0, 0)             # slope 0
 
 class UF:
     def __init__(self): self.p = {}
@@ -76,8 +77,14 @@ def qconv(n, s, outs):
         while np.abs(B).max() / 2 ** q.SB > 2047: q.SB += 1
         assert q.SB <= 20, ('bias shift', n.out, q.SB)
         q.bnb = np.round(B / 2 ** q.SB).astype(np.int64)
-    q.act = LEAKY if n.act is not None else None
-    if n.act is not None: assert abs(n.act - 0.1) < 1e-6, n.act
+    # LeakyReLU 0.1 or ReLU: the engine's leaky slope is val / 2^(shift+7)
+    if n.act is None:
+        q.act = None
+    elif abs(n.act - 0.1) < 1e-6:
+        q.act = LEAKY
+    else:
+        assert n.act == 0.0, n.act
+        q.act = RELU
     if n.res:
         K = s[n.res] / u
         q.s1 = fit_shift(K, 32767)

@@ -34,19 +34,30 @@ def load(path):
         if n.op_type == 'Constant' or n.name in done: continue
         a = attr(n)
         if n.op_type == 'Conv':
-            assert a.get('group', 1) == 1 and set(a.get('dilations', [1, 1])) == {1}
+            assert set(a.get('dilations', [1, 1])) == {1}
             W = init[n.input[1]].astype(np.float64); b = init[n.input[2]].astype(np.float64) if len(n.input) > 2 else np.zeros(W.shape[0])
+            groups = a.get('group', 1)
+            if groups > 1:
+                # the engine has no grouped convolution: a group's weights go on
+                # the diagonal of a dense one, zero elsewhere, which sums the same
+                CO, CIG = W.shape[:2]; og = CO // groups
+                D = np.zeros((CO, CIG * groups) + W.shape[2:])
+                for gi in range(groups):
+                    D[gi * og:(gi + 1) * og, gi * CIG:(gi + 1) * CIG] = W[gi * og:(gi + 1) * og]
+                W = D
             ks = W.shape[2:]; st = a.get('strides', [1, 1]); pads = a.get('pads', [0, 0, 0, 0])
             assert st[0] == st[1] and len(set(pads)) == 1, (st, pads)
             out, act, res = n.output[0], None, None
             u = users.get(out, [])
-            if len(u) == 1 and u[0].op_type == 'LeakyRelu':
-                act = attr(u[0])['alpha']; done.add(u[0].name); out = u[0].output[0]
+            if len(u) == 1 and u[0].op_type in ('LeakyRelu', 'Relu'):
+                act = attr(u[0]).get('alpha', 0.0) if u[0].op_type == 'LeakyRelu' else 0.0
+                done.add(u[0].name); out = u[0].output[0]
                 u2 = users.get(out, [])
                 if len(u2) == 1 and u2[0].op_type == 'Add':
                     other = [i for i in u2[0].input if i != out][0]
                     res = other; done.add(u2[0].name); out = u2[0].output[0]
-            nodes.append(Node('conv', [n.input[0]] + ([res] if res else []), out, W=W, b=b, stride=st[0], pad=pads[0], act=act, res=res))
+            nodes.append(Node('conv', [n.input[0]] + ([res] if res else []), out, W=W, b=b, stride=st[0], pad=pads[0], act=act, res=res,
+                              groups=groups))
         elif n.op_type == 'MaxPool':
             k = a['kernel_shape']; s = a.get('strides', [1, 1]); p = a.get('pads', [0, 0, 0, 0])
             assert k[0] == k[1] and s[0] == s[1] and len(set(p)) == 1
@@ -97,3 +108,37 @@ def run_float(nodes, inp, x):
         elif n.kind == 'concat': y = np.concatenate([t[i] for i in n.ins], 0)
         t[n.out] = y
     return t
+
+
+def fold_input_linear(nodes, inp):
+    """A 1x1 convolution on the input with no activation (a colour conversion,
+    as SigmaStar's tools put in front of a network) folded into the
+    convolution that takes it: the engine cannot run it on its own (its 9
+    weights are not a whole 64-bit weight stream). Exact away from the
+    picture's edge; in the padding, a zero is now a zero pixel and not a
+    zero of the converted one."""
+    first = [n for n in nodes if inp in n.ins]
+    if len(first) != 1:
+        return False
+    a = first[0]
+    if not (a.kind == 'conv' and a.W.shape[2:] == (1, 1) and a.stride == 1 and a.pad == 0 and a.act is None and not a.res):
+        return False
+    users = [n for n in nodes if a.out in n.ins]
+    if len(users) != 1 or users[0].kind != 'conv' or users[0].res:
+        return False
+    b = users[0]
+    W1 = a.W[:, :, 0, 0]                                     # (mid, in)
+    b.b = b.b + np.einsum('omyx,m->o', b.W, a.b)
+    b.W = np.einsum('omyx,mi->oiyx', b.W, W1)
+    b.ins = [inp if i == a.out else i for i in b.ins]
+    nodes.remove(a)
+    return True
+
+
+def scale_input(nodes, inp, k):
+    """The network takes pixels times k (255 for one trained on 0..255): its
+    first convolutions' weights times k, so it takes nvtc's 0..1."""
+    for n in nodes:
+        if inp in n.ins:
+            assert n.kind == 'conv', n.kind
+            n.W = n.W * k

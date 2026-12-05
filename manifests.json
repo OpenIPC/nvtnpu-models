@@ -1,12 +1,118 @@
 {
- "_": "What each model is, for anything that handles its outputs without knowing it: scripts/manifest.py writes each entry into <name>.json, the detector's class per output channel as \"classes\" and the rest as its \"model\" block, with the sha256 of its files. uncertain is the score range a result is doubtful in; until operating points are measured on this engine it is the range of majestic's default thresholds. rev goes up whenever a file of the model changes.",
+ "_": "What each model is, for anything that handles its outputs without knowing it: scripts/manifest.py writes each entry into <name>.json, the detector's class per output channel as \"classes\" and the rest as its \"model\" block, with the sha256 of its files. uncertain is the score range a result is doubtful in: for yolov8n, until operating points are measured on this engine, the range of majestic's default thresholds; for the plate networks, xmnpu-models' for the same networks. rev goes up whenever a file of the model changes.",
  "yolov8n": {
   "rev": 1,
   "output": "boxes",
-  "labels": ["person", "bicycle", "car", "motorcycle", "bus", "truck", "cat", "dog"],
-  "classes": ["human", "vehicle", "vehicle", "vehicle", "vehicle", "vehicle", "animal", "animal"],
-  "input": {"w": 640, "h": 384, "format": "rgb_planar"},
-  "uncertain": [0.35, 0.65],
-  "files": ["yolov8n.nvtm"]
+  "labels": [
+   "person",
+   "bicycle",
+   "car",
+   "motorcycle",
+   "bus",
+   "truck",
+   "cat",
+   "dog"
+  ],
+  "classes": [
+   "human",
+   "vehicle",
+   "vehicle",
+   "vehicle",
+   "vehicle",
+   "vehicle",
+   "animal",
+   "animal"
+  ],
+  "input": {
+   "w": 640,
+   "h": 384,
+   "format": "rgb_planar"
+  },
+  "uncertain": [
+   0.35,
+   0.65
+  ],
+  "files": [
+   "yolov8n.nvtm"
+  ]
+ },
+ "lpr_spotter": {
+  "rev": 1,
+  "output": "quads",
+  "labels": [
+   "plate"
+  ],
+  "input": {
+   "w": 416,
+   "h": 256,
+   "format": "yuv_planar_signed"
+  },
+  "uncertain": [
+   0.25,
+   0.55
+  ],
+  "files": [
+   "lpr_spotter.nvtm"
+  ]
+ },
+ "lpr_recognizer": {
+  "rev": 1,
+  "output": "text",
+  "charset": [
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8",
+   "9",
+   "A",
+   "B",
+   "C",
+   "E",
+   "H",
+   "I",
+   "K",
+   "M",
+   "O",
+   "P",
+   "T",
+   "X",
+   "Y",
+   "Б",
+   "Г",
+   "Д",
+   "Ж",
+   "З",
+   "И",
+   "Л",
+   "П",
+   "Ф",
+   "Ц",
+   "Ч",
+   "Ш",
+   "Щ",
+   "Э",
+   "Ю",
+   "Я"
+  ],
+  "input": {
+   "w": 130,
+   "h": 70,
+   "format": "yuv_planar_signed"
+  },
+  "uncertain": [
+   0.05,
+   0.9
+  ],
+  "files": [
+   "lpr_stn.nvtm",
+   "lpr_stn_head.bin",
+   "lpr_rec.nvtm",
+   "lpr_dec.bin"
+  ]
  }
 }

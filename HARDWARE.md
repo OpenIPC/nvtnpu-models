@@ -18,6 +18,13 @@ of 15.3 ms at 640x384:
   coco128 images (000000000328, 000000000536, 000000000623). The layers and
   their arithmetic are those of the first build; only the offsets moved.
 
+The licence-plate networks (`scripts/lpr.sh`) were checked the same way,
+every tensor of a buffer-per-tensor build and then the outputs of the shared
+one, on synthetic plates: the spotter (6.3 ms, its input Y, U, V), the STN's
+convolutions (0.14 ms) and the recognizer's half (5.3 ms; it runs twice a
+plate). The tests below that name a shape were each a network of one or two
+layers, built for the one question.
+
 ## Data
 
 - Feature maps are planar: channel `c`, row `y`, column `x` of a `C x H x W`
@@ -25,7 +32,21 @@ of 15.3 ms at 640x384:
   strides are registers, so a layer can read or write a channel slice of a
   bigger buffer: that is how Concat costs nothing.
 - Elements are int8 or int16, signed or not (`IN_SIGNEDNESS`, `OUT0_BITDEPTH`,
-  ...). Image mode (`IN_ISIMAGE`) takes up to four uint8 planes.
+  ...). Image mode (`IN_ISIMAGE`) takes up to four uint8 planes; a network
+  can as well take a signed int8 input in the ordinary mode (pixel - 128),
+  whose zero padding is then the trained network's zero.
+- The strides are used only when the engine is told to. Without
+  `IN_IS_HSTRIPE` it steps from row to row by the width, whatever the line
+  stride says (a view of every other row read rows 0..7 instead). Without
+  `IN_IS_VSTRIPE` it takes the channels, read and written, as packed at the
+  pass's height: an output meant for 142-byte channels was written at 128,
+  image mode included. With both, a layer can read a view of a tensor (rows at
+  a step, a window of columns, a slice of channels) and write into a buffer
+  with zero columns beside each row (the margins a 1 x k kernel split in two
+  reads into).
+- There is no grouped or depthwise convolution (none in the CNN's registers,
+  nor in the NUE or NUE2): a group's weights go on the diagonal of a dense
+  convolution, zero elsewhere, which sums the same.
 - Weights are an uncompressed stream of signed 12-bit values, least
   significant bit first, in plain OIHW order:
   `k = ((oc * CI + ic) * KH + ky) * KW + kx`, as Caffe and ONNX store them,
@@ -77,8 +98,15 @@ The eltwise input (`e`) is `DRAM_SAI7`, with its own strides (`DRAM_OFSI2/3`).
   value as is.
 - `CNN_MODE = 2` is a nearest upsample by 2, 4 or 8 (`SCALE_UP_RATE` 1..3);
   the convolution is skipped.
-- Convolution padding is likewise a bit per side meaning `k // 2`. Measured:
-  1x1 and 3x3 at stride 1 and 2, 5x5 at stride 1, up to 2048 output channels.
+- Convolution padding is likewise a bit per side meaning `k // 2` of that
+  axis's kernel. Measured: 1x1 and 3x3 at stride 1 and 2, 5x5 at stride 1, up
+  to 2048 output channels; 1x7, 3x1 and 5x1 at stride 1.
+- `CONV_KERSEL` names its non-square kernels width x height: the driver's
+  `KERSZ_7_1` is one row high and seven wide. Taken the other way round they
+  were all wrong; swapped, all bit-exact.
+- The eltwise input can be 16-bit (`ELTWISE_INPUT_BIT_DEPTH`): a layer adds
+  another's int16 result, so a layer too big for one pass can be split by
+  input channels and its partial sums added up in 16 bits.
 
 ## One pass at a time: stripes
 
@@ -89,7 +117,14 @@ to 4 (3x3) or 2 (1x1):
 - `C * Hg * W <= 129024` bytes of input;
 - 3x3: `Hg * W <= 4096`;
 - 1x1: `ceil(C / 64) * Hg * W <= 2048` (it walks input channels 64 at a time);
-- image mode: `H * W <= 40960`.
+- image mode: `Hg * W <= 40960`, the rows rounded up too (the plate spotter's
+  416-wide input was refused, and 3% of its outputs wrong, until they were);
+- a k x 1 kernel: `C * Hg * W <= 65536` (128 channels of 4 x 128 pass, 144
+  are refused); a 1 x k kernel's rows group by 2, as 1x1's;
+- a kernel taller than the rows it reads is refused (5x1 over 4 rows);
+- a pass reading a view through its strides counts 4 rows of each channel's
+  stride, whatever its own height: 224 channels of 142-byte rows pass, 240
+  are refused, even for a pass one row high.
 
 A bigger layer is cut into stripes of output rows, each reading its own input
 rows with a halo, the top and bottom pad bits set only at the tensor's edges.
@@ -109,6 +144,8 @@ trigger; the driver only wants the program's kernel virtual address
 
 ## Not measured yet
 
-The sigmoid/tanh lookup-table activation, average and global pooling, stripe limits for pooling and upsampling layers bigger than yolov8n
-has (the emitter refuses to stripe an upsample), CONV_SHIFT_ACC above 4, and
-the NUE (fully connected) and NUE2 (preprocessing) engines.
+The sigmoid/tanh lookup-table activation, average and global pooling (a mean
+over rows is lowered to 3 x 1 convolutions instead), stripe limits for pooling
+and upsampling layers bigger than yolov8n has (the emitter refuses to stripe
+an upsample), CONV_SHIFT_ACC above 4, the other non-square kernels (1x3, 1x5,
+7x1), and the NUE (fully connected) and NUE2 (preprocessing) engines.

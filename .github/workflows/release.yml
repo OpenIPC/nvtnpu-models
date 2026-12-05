@@ -54,6 +54,10 @@ jobs:
             echo "int8 (nvtc's simulator, bit-exact with the engine) against FP32 on the eval images:"
             echo
             cat out/eval.md
+            echo
+            echo "The licence-plate networks, int8 against FP32 on synthetic plates:"
+            echo
+            cat out/lpr_eval.md
           } > notes.md
           gh release create "$TAG" --target "${{ github.sha }}" --title "$TAG" \
-            --notes-file notes.md $(awk '{print "out/" $2}' out/SHA256SUMS) out/SHA256SUMS out/eval.md
+            --notes-file notes.md $(awk '{print "out/" $2}' out/SHA256SUMS) out/SHA256SUMS out/eval.md out/lpr_eval.md

@@ -1,12 +1,16 @@
 # nvtnpu-models
 
-Object detectors compiled for the CNN engine of Novatek's NT9856x (NA51089:
-NT98562, NT98566) camera SoCs, for majestic's object detection on OpenIPC
-firmware, with a compiler of this repository's own (`nvtc/`).
+Networks compiled for the CNN engine of Novatek's NT9856x (NA51089: NT98562,
+NT98566) camera SoCs, for majestic's object detection and licence-plate
+reading on OpenIPC firmware, with a compiler of this repository's own
+(`nvtc/`).
 
-| model | input | classes | engine time | memory |
+| model | input | what | engine time | memory |
 |---|---|---|---|---|
 | `yolov8n.nvtm` | 640x384 planar RGB | person, bicycle, car, motorcycle, bus, truck, cat, dog | 15.3 ms | 7.8 MB |
+| `lpr_spotter.nvtm` | 416x256 Y, U, V | licence plates, as oriented boxes | 6.3 ms | 2.9 MB |
+| `lpr_stn.nvtm` + `lpr_stn_head.bin` | 130x70 Y, U, V | where on a plate's crop its characters are | 0.14 ms | 0.1 MB |
+| `lpr_rec.nvtm` + `lpr_dec.bin` | 128x32 Y, U, V, twice a plate | the plate's text | 2 x 5.3 ms | 5.1 MB |
 
 The model is OpenIPC/xmnpu-models' LeakyReLU fine-tune of Ultralytics' COCO
 YOLOv8n, cut to those eight classes (`models.txt`), exported without its
@@ -15,6 +19,16 @@ per stride (8, 16, 32). Decoding is the camera's job. The time is one run of
 the whole network on an NT98566, measured; the memory is the arena the camera
 allocates from its media pool, weights (4.6 MB) and activations together.
 Activation buffers whose lifetimes do not meet share memory (`emit.place`).
+
+The plate networks are the ones OpenIPC/xmnpu-models, svpnpu-models and
+sgsnpu-models compile for their NPUs (`lpr-onnx` in `sources.txt`), built by
+`scripts/lpr.sh`. The STN's pooled head (`lpr_stn_head.bin`) and the
+recognizer's attention decoder (`lpr_dec.bin`) run on the camera's CPU. The
+recognizer is compiled as one half of itself (`scripts/rec_nt.py`): the
+camera runs it on the top and the bottom of the crop and joins the two, the
+same arithmetic. All three take the camera's own BT.601 Y, U, V, less 128:
+the spotter's first layer, which would have turned RGB into exactly that, is
+left out (`ir.drop_input_yuv`).
 
 Each model comes with `<name>.json` (`manifests.json`, `scripts/manifest.py`):
 what each class channel is to the camera (human, vehicle, animal) and a
@@ -30,10 +44,15 @@ computes, bit for bit: on an NT98566 all 89 tensors of yolov8n equalled the
 simulator's when each had a buffer of its own, and the six outputs of the
 shared-buffer build that is released equal them too (`HARDWARE.md`).
 
-    ir.py      ONNX -> layers the engine can run: Conv with its LeakyReLU and,
-               in C2f bottlenecks, the residual Add fused in; MaxPool; Resize;
-               Concat, which costs nothing (each input is written into its
-               slice of one buffer)
+    ir.py      ONNX -> layers the engine can run: Conv with its LeakyReLU or
+               ReLU and a residual Add fused in, before or after the
+               activation; MaxPool; Resize; Concat, which costs nothing (each
+               input is written into its slice of one buffer); Slice as a view
+               (rows at a step, columns, channels), also nothing. What the
+               engine has no layer for is rewritten into what it has:
+               depthwise convolutions as dense ones, a stride (2, 1) as stride
+               1 and a view, a mean over rows as 3x1 convolutions, a 1x13
+               kernel as two 1x7s over zero margins
     quant.py   calibration and quantization: int8 activations, per tensor (the
                members of a Concat share one scale); 12-bit weights per output
                channel; requantization through the engine's 24-bit per-channel
@@ -52,8 +71,11 @@ shared-buffer build that is released equal them too (`HARDWARE.md`).
 downloads the pinned checkpoint and images (`sources.txt`), exports
 (`scripts/export.py`, the same as xmnpu-models'), compiles
 (`scripts/compile.py`, calibrated on the first 24 coco128 images), checks
-int8 against FP32 on the other 104 (`scripts/eval.py`, into `out/eval.md`)
-and writes each model's `.json`.
+int8 against FP32 on the other 104 (`scripts/eval.py`, into `out/eval.md`);
+then builds the plate networks (`scripts/lpr.sh`), calibrated on 300
+synthetic plates pasted into coco128 pictures and checked on 300 others
+(`scripts/lpr_eval.py`, into `out/lpr_eval.md`) as xmnpu-models checks its
+own; and writes each model's `.json`.
 The int8 side is the simulator, so the check is what the camera computes. A
 model fails it if int8 loses more than 0.015 mAP50-95 against FP32 on the
 images' labels, or if more than 5% of the confident detections (score 0.5, at

@@ -1,3 +1,5 @@
 # Everything the build downloads, pinned by hash. file  sha256  url
 yolov8n-lrelu-c8.pt  243eadf6ef6dd577372c5a6daf365ec595d13f1e61cdd7e77854b6556fd333f2  https://github.com/OpenIPC/xmnpu-models/releases/download/yolov8n-lrelu-c8-v1/yolov8n-lrelu-c8.pt
 coco128.zip  61e5e3028863d8ffc3b81d6a514603954889f0edd5e4b44c4ce60b2da99aeb8e  https://github.com/ultralytics/assets/releases/download/v0.0.0/coco128.zip
+lpr-onnx-v1.tar.gz  e98af549e34edbe729a38a0b6d9a35bb2c6ffb97700b55848db97d00c4904b9f  https://github.com/OpenIPC/sgsnpu-models/releases/download/lpr-onnx-v1/lpr-onnx-v1.tar.gz
+dejavu-fonts-ttf-2.37.zip  7576310b219e04159d35ff61dd4a4ec4cdba4f35c00e002a136f00e96a908b0a  https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip

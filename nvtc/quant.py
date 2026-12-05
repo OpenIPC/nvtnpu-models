@@ -8,6 +8,7 @@ import numpy as np
 from . import ir
 
 LEAKY = (819, 6)          # 819 / 2^(6+7) = 0.09998
+RELU = (0, 0)             # slope 0
 
 class UF:
     def __init__(self): self.p = {}
@@ -24,20 +25,22 @@ def calibrate(nodes, inp, images):
         for k, v in t.items(): amax[k] = max(amax.get(k, 0.0), float(np.abs(v).max()))
     return amax
 
-def scales(nodes, inp, outs, amax):
+def scales(nodes, inp, outs, amax, in_scale=1.0 / 255):
+    """in_scale: 1/255 for an image (uint8 pixels as 0..1), 1/128 for a signed input (pixel - 128 as -1..1)."""
     uf = UF()
     for n in nodes:
         if n.kind == 'concat':
             for i in n.ins: uf.u(i, n.out)
-        elif n.kind in ('maxpool', 'resize'):
+        elif n.kind in ('maxpool', 'resize', 'view'):
             uf.u(n.ins[0], n.out)
     grp = {}
     for k, v in amax.items():
         r = uf.f(k); grp[r] = max(grp.get(r, 0.0), v)
     s = {}
+    w16 = ir.wide(nodes, outs)
     for k in amax:
-        if k == inp: s[k] = 1.0 / 255
-        elif k in outs: s[k] = amax[k] * 1.02 / 32767
+        if k == inp: s[k] = in_scale
+        elif k in w16: s[k] = amax[k] * 1.02 / 32767
         else: s[k] = grp[uf.f(k)] / 127.0
     assert uf.f(inp) == inp, 'input tied to a group'
     for o in outs: assert all(uf.f(o) != uf.f(k) or k == o for k in amax), o
@@ -55,7 +58,7 @@ class QConv:
 def qconv(n, s, outs):
     q = QConv(); q.n = n
     sx, so = s[n.ins[0]], s[n.out]
-    q.out16 = n.out in outs
+    q.out16 = n.out in outs or getattr(n, 'out16', False)
     u = so if q.out16 else so / 256
     W = n.W; CO = W.shape[0]
     sw = np.abs(W).reshape(CO, -1).max(1) / 2047; sw[sw == 0] = 1
@@ -65,7 +68,7 @@ def qconv(n, s, outs):
     q.alpha = np.round(M * 2 ** q.SA).astype(np.int64)
     q.SB = q.CSB = 0
     q.bnb = np.zeros(CO, np.int64); q.cb = np.zeros(CO, np.int64)
-    if n.res:
+    if n.res and n.preact:
         # pre-activation runs on acc + conv-bias, before alpha: bias goes in accumulator units
         B = n.b / (sx * sw)
         while np.abs(B).max() / 2 ** q.CSB > 2047: q.CSB += 1
@@ -76,8 +79,14 @@ def qconv(n, s, outs):
         while np.abs(B).max() / 2 ** q.SB > 2047: q.SB += 1
         assert q.SB <= 20, ('bias shift', n.out, q.SB)
         q.bnb = np.round(B / 2 ** q.SB).astype(np.int64)
-    q.act = LEAKY if n.act is not None else None
-    if n.act is not None: assert abs(n.act - 0.1) < 1e-6, n.act
+    # LeakyReLU 0.1 or ReLU: the engine's leaky slope is val / 2^(shift+7)
+    if n.act is None:
+        q.act = None
+    elif abs(n.act - 0.1) < 1e-6:
+        q.act = LEAKY
+    else:
+        assert n.act == 0.0, n.act
+        q.act = RELU
     if n.res:
         K = s[n.res] / u
         q.s1 = fit_shift(K, 32767)

@@ -18,9 +18,19 @@ All integers little-endian.
                 bit 31 set for a jump
 
 Tensor flags: 1 the network's input, 2 signed elements, 4 an image (planar
-uint8 R, G, B). Each tensor is planar `C x H x W` at its offset. The value an
-element stands for is `element * scale`: the input is RGB / 255, the outputs
-are int16 maps.
+uint8 R, G, B), 8 (on a signed input) its planes are Y, U, V. Each tensor is
+planar `C x H x W` at its offset. The value an element stands for is
+`element * scale`. The input is one of:
+
+- flags 1 | 4, scale 1/255: R, G, B as uint8 (yolov8n);
+- flags 1 | 2, scale 1/128: int8 pixel - 128, the network's (pixel - 128) /
+  128 (the plate STN and recognizer: the crop's Y, U, V less 128);
+- flags 1 | 2 | 8, scale 1/128: int8 Y, U, V less 128, BT.601 full range,
+  chroma spread to full size: a network whose own first layer turned RGB into
+  that, with the layer left out (the plate spotter), so the camera's NV12
+  goes in as it is.
+
+The outputs are int16 maps.
 
 ## Running it
 

@@ -15,7 +15,9 @@ MAGIC = b'NVTM'
 VERSION = 1
 HEADER = struct.Struct('<4s7I')            # magic, version, arena, prog_off, prog_size, n_tensors, n_blobs, n_relocs
 TENSOR = struct.Struct('<32sIHHHBBf')      # name, offset, C, H, W, bytes, flags, scale
-T_INPUT, T_SIGNED, T_IMAGE = 1, 2, 4       # flags: network input, signed elements, planar RGB image input
+# flags: network input; signed elements (an input: int8 pixel - 128); planar
+# RGB uint8 image input; with T_SIGNED on an input, its planes are Y, U, V
+T_INPUT, T_SIGNED, T_IMAGE, T_YUV = 1, 2, 4, 8
 
 
 def write(path, arena_size, prog_off, prog, blobs, relocs, tensors):

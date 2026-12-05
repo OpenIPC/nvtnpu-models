@@ -1,0 +1,12 @@
+{
+ "_": "What each model is, for anything that handles its outputs without knowing it: scripts/manifest.py writes each entry into <name>.json, the detector's class per output channel as \"classes\" and the rest as its \"model\" block, with the sha256 of its files. uncertain is the score range a result is doubtful in; until operating points are measured on this engine it is the range of majestic's default thresholds. rev goes up whenever a file of the model changes.",
+ "yolov8n": {
+  "rev": 1,
+  "output": "boxes",
+  "labels": ["person", "bicycle", "car", "motorcycle", "bus", "truck", "cat", "dog"],
+  "classes": ["human", "vehicle", "vehicle", "vehicle", "vehicle", "vehicle", "animal", "animal"],
+  "input": {"w": 640, "h": 384, "format": "rgb_planar"},
+  "uncertain": [0.35, 0.65],
+  "files": ["yolov8n.nvtm"]
+ }
+}

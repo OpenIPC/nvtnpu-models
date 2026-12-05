@@ -56,4 +56,4 @@ jobs:
             cat out/eval.md
           } > notes.md
           gh release create "$TAG" --target "${{ github.sha }}" --title "$TAG" \
-            --notes-file notes.md out/*.nvtm out/SHA256SUMS out/eval.md
+            --notes-file notes.md $(awk '{print "out/" $2}' out/SHA256SUMS) out/SHA256SUMS out/eval.md

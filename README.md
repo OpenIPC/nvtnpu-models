@@ -26,8 +26,9 @@ Novatek's model compiler for this engine is not available, so nvtc takes the
 ONNX straight to the engine's own linked-list programs, the form the engine
 fetches by itself. What it relies on about the engine is in `HARDWARE.md`,
 each item measured on a camera, and `nvtc/sim.py` computes what the engine
-computes, bit for bit: on an NT98566 every tensor of the compiled yolov8n
-equals the simulator's.
+computes, bit for bit: on an NT98566 all 89 tensors of yolov8n equalled the
+simulator's when each had a buffer of its own, and the six outputs of the
+shared-buffer build that is released equal them too (`HARDWARE.md`).
 
     ir.py      ONNX -> layers the engine can run: Conv with its LeakyReLU and,
                in C2f bottlenecks, the residual Add fused in; MaxPool; Resize;

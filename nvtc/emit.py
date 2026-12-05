@@ -67,19 +67,60 @@ def shapes(nodes, inp, shape):
     return shp
 
 
-def place(nodes, shp, outs, A):
-    """tensor -> (arena offset of channel 0, C, H, W, bytes per element)."""
+def place(nodes, shp, outs, A, inp):
+    """tensor -> (arena offset of channel 0, C, H, W, bytes per element).
+
+    A Concat's inputs are slices of its buffer. Buffers share memory when their
+    lifetimes do not meet: a buffer lives from the first layer that writes into
+    it to the last that reads from it, both ends included, so no layer's output
+    ever overlaps one of its own inputs. The network's input and outputs live
+    for the whole run."""
     member = {}
     for n in nodes:
         if n.kind == 'concat':
             for i in n.ins:
                 assert i not in member, ('tensor in two concats', i)
                 member[i] = n.out
-    loc = {}
+
+    def root(t):
+        while t in member:
+            t = member[t]
+        return t
+
+    birth, death = {}, {}
+    for idx, n in enumerate(nodes):
+        if n.kind == 'concat':
+            continue
+        r = root(n.out)
+        birth[r] = min(birth.get(r, idx), idx)
+        death[r] = max(death.get(r, idx), idx)
+        for i in n.ins:
+            ri = root(i)
+            death[ri] = max(death.get(ri, idx), idx)
+    end = len(nodes)
+    for t in [inp] + list(outs):
+        birth[root(t)], death[root(t)] = -1, end
+    size = {}
     for t, (C, H, W) in shp.items():
         if t not in member:
-            b = 2 if t in outs else 1
-            loc[t] = (A.alloc(C * H * W * b), C, H, W, b)
+            size[t] = C * H * W * (2 if t in outs else 1)
+    base = -(-A.size // 0x100) * 0x100
+    placed, off = [], {}
+    for t in sorted(size, key=lambda t: (-size[t], t)):
+        live = sorted((o, o + size[u]) for u, o in placed
+                      if birth[u] <= death[t] and birth[t] <= death[u])
+        o = 0
+        for lo, hi in live:
+            if o + size[t] <= lo:
+                break
+            o = max(o, -(-hi // 0x100) * 0x100)
+        off[t] = o
+        placed.append((t, o))
+    A.size = base + max((off[t] + size[t] for t in size), default=0)
+    loc = {}
+    for t in size:
+        C, H, W = shp[t]
+        loc[t] = (base + off[t], C, H, W, 2 if t in outs else 1)
     # outermost first, so a Concat that feeds another has its slice before its own inputs are placed
     for n in reversed(nodes):
         if n.kind == 'concat':
@@ -107,7 +148,7 @@ def emit(nodes, q, inp, shape, outs):
     """Returns (arena, tensor locations, shapes, layers, per-node stripe counts)."""
     A = Arena()
     shp = shapes(nodes, inp, shape)
-    loc = place(nodes, shp, outs, A)
+    loc = place(nodes, shp, outs, A, inp)
     layers, counts, ident = [], [], {}
     for n in nodes:
         if n.kind == 'concat':

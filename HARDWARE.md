@@ -7,9 +7,16 @@ with linked-list programs (`nvtc/ll.py`) through the kernel driver `kdrv_ai.ko`
 alone, and comparing its output with numpy on random data. A rule is in this
 file only if every test of it was bit-exact.
 
-The compiled yolov8n (`models.txt`) is the end-to-end check: on the camera all
-89 tensors of the network equal the simulator's, byte for byte, for every image
-tried, in one engine run of 15.3 ms at 640x384.
+The compiled yolov8n (`models.txt`) is the end-to-end check, in one engine run
+of 15.3 ms at 640x384:
+
+- with a buffer per tensor (15.1 MB of arena), all 89 tensors of the network
+  equalled the simulator's, byte for byte, for every image tried;
+- with buffers shared by lifetime (7.8 MB, what is built and released), the
+  intermediate tensors are overwritten during the run, so only the six outputs
+  are left to compare: they equal the simulator's byte for byte on three
+  coco128 images (000000000328, 000000000536, 000000000623). The layers and
+  their arithmetic are those of the first build; only the offsets moved.
 
 ## Data
 

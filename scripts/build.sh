@@ -7,14 +7,14 @@
 #   3. compile it for the NT9856x CNN engine (compile.py): calibrated on the
 #      first CAL_IMAGES coco128 images
 #   4. check the int8 network against FP32 on the rest (eval.py), into eval.md
-#   5. SHA256SUMS
+#   5. <name>.json beside each model (manifest.py), and SHA256SUMS
 set -euo pipefail
 src=$(cd "$(dirname "$0")/.." && pwd)
 out=$(readlink -f "${1:-$src/out}")
 cache=$src/.cache cal=${CAL_IMAGES:-24} n_eval=${EVAL_IMAGES:-0}
 # Everything generated, fresh: images, models, scores. A reused directory must not
 # feed one run's images or failures into the next, nor leave a model to be published.
-rm -rf "${out:?}/onnx" "${out:?}/images" "$out"/*.nvtm "$out"/*.nvtm.scales.json "$out/eval.md" "$out/failed" "$out/SHA256SUMS"
+rm -rf "${out:?}/onnx" "${out:?}/images" "$out"/*.nvtm "$out"/*.nvtm.scales.json "$out"/*.json "$out/eval.md" "$out/failed" "$out/SHA256SUMS"
 mkdir -p "$cache" "$out/onnx" "$out/images/cal" "$out/images/eval"
 
 bash "$src/scripts/fetch.sh" "$src/sources.txt" "$cache"
@@ -40,4 +40,6 @@ grep -v '^#' "$src/models.txt" | while read -r name weights h w keep coco; do
 done
 cat "$out/eval.md"
 [ ! -s "$out/failed" ] || { echo "failed the int8 check: $(cat "$out/failed")"; exit 1; }
-cd "$out" && sha256sum ./*.nvtm | sed 's# \./# #' > SHA256SUMS && cat SHA256SUMS
+python3 "$src/scripts/manifest.py" "$out"
+# what a release carries: the models and their manifests, not the calibration beside them
+cd "$out" && sha256sum ./*.nvtm $(ls ./*.json | grep -v '\.scales\.json$') | sed 's# \./# #' > SHA256SUMS && cat SHA256SUMS

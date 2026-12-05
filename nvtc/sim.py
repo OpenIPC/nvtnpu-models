@@ -8,14 +8,14 @@ def away(v, s):
     return np.sign(v) * ((np.abs(v) + (1 << (s - 1))) >> s)
 
 def conv_i(x, w, sh, sw, ph, pw):
+    # in float64, for BLAS: every product and partial sum is a whole number
+    # well under 2^53 (int8 or int16 activations, 12-bit weights), so exact
     CO, CI, KH, KW = w.shape
-    xp = np.pad(x, ((0, 0), (ph, ph), (pw, pw)))
+    assert CI * KH * KW * (1 << 15) * (1 << 11) < (1 << 53)
+    xp = np.pad(x, ((0, 0), (ph, ph), (pw, pw))).astype(np.float64)
+    wf = w.astype(np.float64)
     H = (xp.shape[1] - KH) // sh + 1; W = (xp.shape[2] - KW) // sw + 1
-    out = np.zeros((CO, H, W), np.int64)
-    for ky in range(KH):
-        for kx in range(KW):
-            out += np.einsum('oi,ihw->ohw', w[:, :, ky, kx], xp[:, ky:ky + sh * H:sh, kx:kx + sw * W:sw], optimize=True)
-    return out
+    return np.rint(ir.conv_taps(xp, wf, sh, sw, H, W)).astype(np.int64)
 
 def leaky(v, act):
     val, sh = act

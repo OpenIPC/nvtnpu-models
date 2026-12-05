@@ -3,8 +3,8 @@
 
 Writes <out>/<name>.json for each model in manifests.json: "classes", what
 each of a detector's class channels is to the camera (human, vehicle,
-animal), and the "model" block -- name, revision, output type, labels,
-input, uncertain range and files with their sha256. Adapted from
+animal), and the "model" block -- name, revision, output type, labels (a
+text model's charset), input, uncertain range and files with their sha256. Adapted from
 OpenIPC/xmnpu-models' scripts/manifest.py; there are no operating points
 ("presets") yet, so the camera uses its default thresholds.
 
@@ -31,7 +31,9 @@ def sha256(path):
 def check(name, m):
     if m.get("output") not in OUTPUTS:
         raise SystemExit(f"{name}: output must be one of {sorted(OUTPUTS)}")
-    if not m.get("labels"):
+    if m["output"] == "text" and not m.get("charset"):
+        raise SystemExit(f"{name}: a text model needs its charset")
+    if m["output"] != "text" and not m.get("labels"):
         raise SystemExit(f"{name}: no labels")
     if m["output"] == "boxes" and (len(m.get("classes", [])) != len(m["labels"]) or not set(m["classes"]) <= CLASSES):
         raise SystemExit(f"{name}: a detector needs one class of {sorted(CLASSES)} per label")
@@ -53,9 +55,10 @@ def main():
         doc = {}
         if "classes" in m:
             doc["classes"] = m["classes"]
-        block = {"name": name, "rev": m["rev"], "output": m["output"], "labels": m["labels"]}
-        if "input" in m:
-            block["input"] = m["input"]
+        block = {"name": name, "rev": m["rev"], "output": m["output"]}
+        for k in ("labels", "charset", "input"):
+            if k in m:
+                block[k] = m[k]
         block["uncertain"] = m["uncertain"]
         block["files"] = {f: sha256(out / f) for f in m["files"]}
         doc["model"] = block

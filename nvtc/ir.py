@@ -261,15 +261,29 @@ def wide(nodes, outs):
     return set(outs) | {n.out for n in nodes if n.kind == 'conv' and getattr(n, 'out16', False)}
 
 
-def conv_f(x, W, sh, sw, ph, pw):
+def conv_taps(xp, W, sh, sw, H, Wd):
+    """A convolution over a padded input, tap by tap. A depthwise one (W
+    nonzero on its diagonal only, as ir.load expands them) channel by
+    channel: the same sums without the zeros."""
     CO, CI, KH, KW = W.shape
-    xp = np.pad(x, ((0, 0), (ph, ph), (pw, pw)))
-    H = (xp.shape[1] - KH) // sh + 1; Wd = (xp.shape[2] - KW) // sw + 1
-    out = np.zeros((CO, H, Wd))
+    diag = None
+    if CO == CI:
+        d = W[np.arange(CO), np.arange(CO)]                  # (C, KH, KW)
+        if not np.any(W) or np.count_nonzero(W) == np.count_nonzero(d):
+            diag = d
+    out = np.zeros((CO, H * Wd))
     for ky in range(KH):
         for kx in range(KW):
-            out += np.einsum('oi,ihw->ohw', W[:, :, ky, kx], xp[:, ky:ky + sh * H:sh, kx:kx + sw * Wd:sw], optimize=True)
-    return out
+            x = xp[:, ky:ky + sh * H:sh, kx:kx + sw * Wd:sw].reshape(CI, -1)
+            out += diag[:, ky, kx][:, None] * x if diag is not None else W[:, :, ky, kx] @ x
+    return out.reshape(CO, H, Wd)
+
+
+def conv_f(x, W, sh, sw, ph, pw):
+    KH, KW = W.shape[2:]
+    xp = np.pad(x, ((0, 0), (ph, ph), (pw, pw)))
+    H = (xp.shape[1] - KH) // sh + 1; Wd = (xp.shape[2] - KW) // sw + 1
+    return conv_taps(xp, W, sh, sw, H, Wd)
 
 
 def window(x, n):
@@ -303,38 +317,26 @@ def run_float(nodes, inp, x):
     return t
 
 
-def fold_input_linear(nodes, inp):
-    """A 1x1 convolution on the input with no activation (a colour conversion,
-    as SigmaStar's tools put in front of a network) folded into the
-    convolution that takes it: the engine cannot run it on its own (its 9
-    weights are not a whole 64-bit weight stream). Exact away from the
-    picture's edge; in the padding, a zero is now a zero pixel and not a
-    zero of the converted one."""
+# BT.601 full range, RGB 0..255 -> (Y, U, V) - 128 over 128: what SigmaStar's
+# colour conversion in front of a network computes (its weights and bias)
+YUV601_W = np.array([[0.299, 0.587, 0.114], [-0.168736, -0.331264, 0.5], [0.5, -0.418688, -0.081312]]) / 128
+YUV601_B = np.array([-1.0, 0.0, 0.0])
+
+
+def drop_input_yuv(nodes, inp):
+    """A leading 1x1 convolution that turns RGB pixels into BT.601 (YUV - 128)
+    / 128 removed: the network takes the camera's own Y, U and V (as int8,
+    less 128) instead, and its padding is a zero of YUV as it was trained.
+    Refused unless the weights are that conversion."""
     first = [n for n in nodes if inp in n.ins]
-    if len(first) != 1:
-        return False
+    assert len(first) == 1, 'one layer on the input'
     a = first[0]
-    if not (a.kind == 'conv' and a.W.shape[2:] == (1, 1) and a.sh == a.sw == 1 and a.ph == a.pw == 0 and a.act is None and not a.res):
-        return False
-    users = [n for n in nodes if a.out in n.ins]
-    if len(users) != 1 or users[0].kind != 'conv' or users[0].res:
-        return False
-    b = users[0]
-    W1 = a.W[:, :, 0, 0]                                     # (mid, in)
-    b.b = b.b + np.einsum('omyx,m->o', b.W, a.b)
-    b.W = np.einsum('omyx,mi->oiyx', b.W, W1)
-    b.ins = [inp if i == a.out else i for i in b.ins]
-    nodes.remove(a)
-    return True
-
-
-def affine_input(nodes, inp, a, c):
-    """The network takes a * x + c of nvtc's 0..1 input x (255, 0 for one
-    trained on pixels; 255/128, -1 for (pixel - 128) / 128): folded into the
-    convolutions that read the input. Exact but for the padding at the
-    picture's edge, where a zero is now a zero pixel."""
+    assert a.kind == 'conv' and a.W.shape[:2] == (3, 3) and a.W.shape[2:] == (1, 1) and a.act is None and not a.res
+    err = max(np.abs(a.W[:, :, 0, 0] - YUV601_W).max() * 128, np.abs(a.b - YUV601_B).max())
+    assert err < 0.01, ('the input layer is not a BT.601 conversion', err)
     for n in nodes:
-        if inp in n.ins:
-            assert n.kind == 'conv', n.kind
-            n.b = n.b + c * n.W.sum(axis=(1, 2, 3))
-            n.W = n.W * a
+        n.ins = [inp if i == a.out else i for i in n.ins]
+        if getattr(n, 'res', None) == a.out:
+            n.res = inp
+    nodes.remove(a)
+    return err

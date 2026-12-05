@@ -188,7 +188,8 @@ def stripes(need, HO, kh, kw, W, C, image, row=None):
     return spans
 
 
-def emit(nodes, q, inp, shape, outs):
+def emit(nodes, q, inp, shape, outs, image_input=True):
+    """image_input: the input is uint8 pixels in image mode; else int8 (pixel - 128), as any other tensor."""
     """Returns (arena, tensor locations, shapes, layers, per-node stripe counts)."""
     A = Arena()
     shp = shapes(nodes, inp, shape)
@@ -199,7 +200,7 @@ def emit(nodes, q, inp, shape, outs):
             continue
         xo, C, H, W, xb, xrow, xch = loc[n.ins[0]]
         yo, CO, HO, WO, yb, yrow, ych = loc[n.out]
-        image = n.ins[0] == inp
+        image = n.ins[0] == inp and image_input
         if n.kind == 'conv':
             qq = q[n.out]
             kh, kw = n.W.shape[2:]

@@ -25,7 +25,8 @@ def calibrate(nodes, inp, images):
         for k, v in t.items(): amax[k] = max(amax.get(k, 0.0), float(np.abs(v).max()))
     return amax
 
-def scales(nodes, inp, outs, amax):
+def scales(nodes, inp, outs, amax, in_scale=1.0 / 255):
+    """in_scale: 1/255 for an image (uint8 pixels as 0..1), 1/128 for a signed input (pixel - 128 as -1..1)."""
     uf = UF()
     for n in nodes:
         if n.kind == 'concat':
@@ -38,7 +39,7 @@ def scales(nodes, inp, outs, amax):
     s = {}
     w16 = ir.wide(nodes, outs)
     for k in amax:
-        if k == inp: s[k] = 1.0 / 255
+        if k == inp: s[k] = in_scale
         elif k in w16: s[k] = amax[k] * 1.02 / 32767
         else: s[k] = grp[uf.f(k)] / 127.0
     assert uf.f(inp) == inp, 'input tied to a group'

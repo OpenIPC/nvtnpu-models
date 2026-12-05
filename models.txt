@@ -1,0 +1,10 @@
+# One model per line, built by scripts/build.sh and published by the release
+# workflow as <name>.nvtm.
+#
+# name     weights               H    W    classes kept, as the checkpoint numbers them
+#                                          and the COCO ids they are, for eval.py's labels
+#
+# yolov8n-lrelu-c8 is OpenIPC/xmnpu-models' LeakyReLU fine-tune of Ultralytics'
+# COCO YOLOv8n, cut to eight classes (person, bicycle, car, motorcycle, bus,
+# truck, cat, dog). This engine has no SiLU; LeakyReLU folds into each layer.
+yolov8n    yolov8n-lrelu-c8.pt   384  640  0,1,2,3,4,5,6,7  0,1,2,3,5,7,15,16

@@ -1,0 +1,44 @@
+# Qodo code-review configuration. Every pull request is reviewed, and the
+# qodo-gate workflow keeps it unmergeable until that review exists and every
+# thread it opened is resolved.
+#
+# Reference: https://docs.qodo.ai/install-and-configure/configuration-overview/configuration-file
+
+[github_app]
+pr_commands = [
+    "/agentic_describe",
+    "/agentic_review",
+]
+
+[review_agent]
+comments_location_policy = "both"
+
+# 1 = all severities inline, 2 = high+medium, 3 = high only.
+inline_comments_severity_threshold = 2
+
+issues_user_guidelines = """
+OpenIPC/nvtnpu-models compiles neural-network models for the CNN engine of Novatek's
+NT9856x (NA51089) camera SoCs with its own compiler (nvtc/), and publishes them as release
+assets the firmware downloads by hash. A model that is wrong does not fail to build: it
+ships, and cameras quietly detect worse.
+
+Prioritise, in order:
+
+1. Hardware fidelity. nvtc/sim.py claims to compute exactly what the engine computes;
+   every rule it and nvtc/emit.py encode (arithmetic, stripe limits, register fields)
+   must be one HARDWARE.md records as measured on a camera. A change to either that is
+   not backed by a measurement on hardware is a finding.
+
+2. Reproducibility. A build of one commit must produce the same bytes on any host: every
+   input pinned by URL and sha256 (sources.txt), nothing floating.
+
+3. Release assets come only from the release workflow, run by hand. No check that runs
+   on a pull request or a push may publish.
+
+4. Evidence for model quality. A change to export, calibration, quantization or
+   compilation must show the int8 result against FP32 (eval.md), measured, not
+   described.
+
+Do not report: speculation about whether a change was written with AI assistance, or
+style preferences that do not change behaviour.
+"""

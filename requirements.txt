@@ -1,0 +1,14 @@
+# The direct dependencies. requirements.lock pins the whole tree with hashes for
+# Python 3.11 on x86_64 Linux and is what CI installs; regenerate it with
+#   uv pip compile requirements.txt --generate-hashes --python-version 3.11 \
+#     --python-platform x86_64-manylinux_2_35 --index-strategy unsafe-best-match -o requirements.lock
+# and add the --extra-index-url line back on top.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1+cpu
+torchvision==0.29.1+cpu
+ultralytics==8.4.174
+onnx==1.23.2
+onnxsim==0.8.1
+onnxruntime==1.31.0
+opencv-python-headless==5.0.0.93
+numpy==2.4.6

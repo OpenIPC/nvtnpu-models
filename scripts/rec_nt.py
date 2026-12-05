@@ -65,4 +65,6 @@ h = [b.run(None, {'image': x[:, :, k * H:(k + 1) * H]}) for k in range(2)]
 names = [o.name for o in ort.InferenceSession(src).get_outputs()]
 for k, name in enumerate(names):
     j = np.concatenate([h[0][k], h[1][k]], axis=3)
-    print(name, j.shape, 'max diff %.2e' % np.abs(j - a[k]).max())
+    err = np.abs(j - a[k]).max() / (np.abs(a[k]).max() + 1e-12)
+    print(name, j.shape, 'max diff %.2e of its range' % err)
+    assert j.shape == a[k].shape and err < 1e-4, ('the halves are not the recognizer', name, err)

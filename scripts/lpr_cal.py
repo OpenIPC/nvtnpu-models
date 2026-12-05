@@ -36,7 +36,9 @@ for k in range(n):
     crop = lpr.crop601(y, uv, quad)
     np.save(f"{dst}/stn/{k:05d}.npy", crop)
     raw = stn.run(None, {"image": ((crop.astype(np.float32) - 128) / 128).transpose(2, 0, 1)[None]})[0]
-    np.save(f"{dst}/rec/{k:05d}.npy", lpr.rectify(crop, G, raw.reshape(-1)))
+    # rounded to 1/4096 first: onnxruntime's last bit differs between CPUs, and
+    # rectify() truncates, so an unrounded grid could flip a calibration pixel
+    np.save(f"{dst}/rec/{k:05d}.npy", lpr.rectify(crop, G, np.round(raw.reshape(-1) * 4096) / 4096))
 open(f"{dst}/plates.txt", "w").write("\n".join(texts) + "\n")
 np.save(f"{dst}/quads.npy", np.stack(quads))  # the plates in the spot windows
 print(f"{n} synthetic plates in {dst}")

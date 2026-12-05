@@ -26,7 +26,7 @@ import onnxruntime as ort
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import lpr  # noqa: E402
-from compile import network  # noqa: E402
+from compile import camera_yuv, network  # noqa: E402
 from nvtc import ir, quant, sim  # noqa: E402
 
 FIND, PASS, READ, COS = 0.60, 0.92, 0.90, 0.98
@@ -70,13 +70,6 @@ def head(path):
     return lambda maps: W2 @ np.maximum(W1 @ maps.reshape(maps.shape[0], -1).mean(1) + b1, 0) + b2
 
 
-def camera_yuv(rgb):
-    """a window as the camera's NV12 gives it to the spotter: Y, U, V less 128"""
-    y, uv = lpr.rgb_to_nv12(rgb)
-    up = lambda p: p.repeat(2, 0).repeat(2, 1)  # noqa: E731
-    return np.stack([y, up(uv[..., 0]), up(uv[..., 1])]).astype(np.int64) - 128
-
-
 def box_iou(a, b):
     ax0, ay0 = a.min(0); ax1, ay1 = a.max(0)
     bx0, by0 = b.min(0); bx1, by1 = b.max(0)
@@ -103,7 +96,7 @@ where = np.load(f'{ev}/quads.npy')
 fp_found = both_found = same_text = fp_ok = q_ok = kept = cam_fp = cam_both = 0
 cos = []
 for k, i in enumerate(ids):
-    x = camera_yuv(np.load(f'{ev}/spot/{i}.npy'))
+    x = camera_yuv(np.load(f'{ev}/spot/{i}.npy').transpose(2, 0, 1))
     o_fp, o_q = spot_fp(x), spot_q(x)
     a, b = lpr.spot_best(*o_fp, SPOT_SCORE), lpr.spot_best(*o_q, SPOT_SCORE)
     hit = lambda d: d is not None and box_iou(d, where[k]) >= 0.5  # noqa: E731

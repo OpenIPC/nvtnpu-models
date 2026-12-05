@@ -97,8 +97,11 @@ def load(path):
             sp_ = list(init[n.input[4]]) if len(n.input) > 4 else [1] * len(ax_)
             v = dict(r0=0, rs=1, nr=None, c0=0, nc=None)
             for s0, e0, ax, sp in zip(st_, en_, ax_, sp_):
-                if ax in (0, 1):
-                    assert s0 == 0 and sp == 1, ('slice over batch or channels', n.name)
+                if ax == 0:
+                    assert s0 == 0 and sp == 1, ('slice over the batch', n.name)
+                elif ax == 1:
+                    assert sp == 1, ('channel step', n.name)
+                    v.update(ch0=int(s0), nch=(int(e0), ))
                 elif ax == 2:
                     v.update(r0=int(s0), rs=int(sp), nr=(int(e0), ))
                 elif ax == 3:
@@ -153,6 +156,8 @@ def shape_of(nodes, inp, shape):
             n.nr = len(range(n.r0, H, n.rs)) if n.nr is None else n.nr
             n.nc = W - n.c0 if n.nc is None else n.nc
             n.ch0 = getattr(n, 'ch0', 0)
+            if isinstance(getattr(n, 'nch', None), tuple):
+                n.nch = min(n.nch[0], C) - n.ch0
             n.nch = C - n.ch0 if getattr(n, 'nch', None) is None else n.nch
             shp[n.out] = (n.nch, n.nr, n.nc)
     return shp

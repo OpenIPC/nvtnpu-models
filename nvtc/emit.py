@@ -31,6 +31,10 @@ def pack12(vals):
     return np.packbits(bits, bitorder='little').tobytes()
 
 
+# the non-square kernels HARDWARE.md has measured, at stride 1; KSEL's others are untested
+MEASURED = {(1, 7), (3, 1), (5, 1)}
+
+
 def rows_ok(kh, kw, H, W, C, image, row=None):
     """Can one pass take H input rows of a W-wide, C-channel tensor through a kh x kw layer?
     Rows group by 2 for a kernel one row high, by 4 otherwise; a 1 x k kernel
@@ -38,6 +42,8 @@ def rows_ok(kh, kw, H, W, C, image, row=None):
     at a row offset wider than they are (IN_IS_HSTRIPE) count that offset, in
     groups of 4 whatever the kernel (measured: 224 channels of 142-byte rows
     pass, 240 do not)."""
+    if kh > H:
+        return False                     # refused (a 5x1 over four rows, measured)
     g = 2 if kh == 1 else 4
     Hg = -(-H // g) * g                  # the engine sizes its tiles in groups of g rows
     if C * Hg * W > IN_LIMIT:
@@ -90,6 +96,9 @@ def place(nodes, shp, outs, A, inp):
                 member[i] = n.out
         elif n.kind == 'view':
             alias[n.out] = n
+    for i in member:
+        # a view is an address in its source; nothing would fill the concat's slice
+        assert i not in alias, ('a view into a concat needs a copy, which nvtc does not make', i)
 
     def root(t):
         while True:
@@ -206,6 +215,8 @@ def emit(nodes, q, inp, shape, outs, image_input=True):
             kh, kw = n.W.shape[2:]
             s, ph, pw = n.sh, n.ph, n.pw
             assert n.sh == n.sw, ('uneven stride left after lowering', n.out)
+            assert kh == kw or ((kh, kw) in MEASURED and s == 1), \
+                ('a kernel shape or stride not measured on the chip (HARDWARE.md)', n.out, (kh, kw), s)
             assert ph in (0, kh // 2) and pw in (0, kw // 2), ('the engine pads by half a kernel or not at all', n.out)
             wbits = qq.wq.size * 12
             assert wbits % 64 == 0, ('weight stream not a multiple of 64 bits', n.out)

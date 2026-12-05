@@ -47,7 +47,17 @@ def as_input(rgb, mode):
         return rgb.astype(np.int64)
     if mode == 'signed':
         return rgb.astype(np.int64) - 128
-    return np.clip(np.round(np.einsum('ck,khw->chw', ir.YUV601_W * 128, rgb.astype(np.float64))), -128, 127).astype(np.int64)
+    return camera_yuv(rgb)
+
+
+def camera_yuv(rgb):
+    """A planar RGB picture as the camera hands it over in yuv mode: its NV12
+    (BT.601 full range, chroma averaged over 2x2), chroma spread back over each
+    block, every plane less 128. Calibration and lpr_eval both go through this."""
+    from lpr import rgb_to_nv12
+    y, uv = rgb_to_nv12(rgb.transpose(1, 2, 0))
+    up = lambda p: p.repeat(2, 0).repeat(2, 1)  # noqa: E731
+    return np.stack([y, up(uv[..., 0]), up(uv[..., 1])]).astype(np.int64) - 128
 
 
 def in_scale(mode):
@@ -61,6 +71,9 @@ def compile_model(onnx_path, scales):
     A, loc, shp, layers, counts = emit.emit(nodes, q, inp, shape, outs, image_input=mode == 'image')
     prog_off = A.alloc(len(layers) * (len(ll.REGS) + 1) * 8)
     prog, relocs = ll.chain(layers, prog_off)
+    for t in [inp] + outs:
+        _, C, H, W, b, row, ch = loc[t]
+        assert row == W * b and ch == H * row, ('the .nvtm holds packed C x H x W tensors only', t)
     flags = nvtm.T_INPUT | {'image': nvtm.T_IMAGE, 'signed': nvtm.T_SIGNED, 'yuv': nvtm.T_SIGNED | nvtm.T_YUV}[mode]
     tensors = [(inp, *loc[inp][:5], flags, in_scale(mode))]
     for o in outs:

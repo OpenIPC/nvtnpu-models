@@ -112,9 +112,10 @@ for k, i in enumerate(ids):
     t_fp = dec(feat[0, :, 0, :].T, proj[0, :, 0, :].T)
     ctrl = stn_head(stn_q(signed(crop))[0]).astype(np.float32)
     rq = lpr.rectify(crop, G, ctrl).astype(np.uint8)
-    h = [rec_q(signed(rq[j * 32:(j + 1) * 32])) for j in range(2)]
-    fq = np.concatenate([h[0][0], h[1][0]], axis=2)[:, 0, :].T
-    pq = np.concatenate([h[0][1], h[1][1]], axis=2)[:, 0, :].T
+    # the recognizer's streams (feat<k>, proj<k>), joined as the camera joins them
+    h = rec_q(signed(rq))
+    fq = np.concatenate(h[0::2], axis=2)[:, 0, :].T
+    pq = np.concatenate(h[1::2], axis=2)[:, 0, :].T
     t_q = dec(fq, pq)
     same_text += t_fp == t_q
     fp_ok += t_fp == truth[k]

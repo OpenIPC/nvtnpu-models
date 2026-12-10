@@ -63,12 +63,20 @@ class Arena:
     def __init__(self):
         self.size = 0
         self.blobs = []                  # (offset, bytes): the constant part of the arena
+        self.shared = {}                 # bytes -> offset, of the constants one copy serves
 
-    def alloc(self, n, data=None, align=0x100):
+    def alloc(self, n, data=None, align=0x100, share=False):
+        """`share`: constant bytes the engine only reads (a layer's weights), one
+        copy for every layer that has them -- a recognizer runs the same layers
+        over its top and its bottom rows."""
+        if share and data is not None and bytes(data) in self.shared:
+            return self.shared[bytes(data)]
         off = -(-self.size // align) * align
         self.size = off + n
         if data is not None:
             self.blobs.append((off, bytes(data)))
+            if share:
+                self.shared[bytes(data)] = off
         return off
 
 
@@ -220,7 +228,7 @@ def emit(nodes, q, inp, shape, outs, image_input=True):
             assert ph in (0, kh // 2) and pw in (0, kw // 2), ('the engine pads by half a kernel or not at all', n.out)
             wbits = qq.wq.size * 12
             assert wbits % 64 == 0, ('weight stream not a multiple of 64 bits', n.out)
-            a_w = A.alloc(wbits // 8, pack12(qq.wq))
+            a_w = A.alloc(wbits // 8, pack12(qq.wq), share=True)
             a_bn = A.alloc(8 * CO, b''.join(struct.pack('<Q', w) for w in bnwords(qq)))
 
             def need(o0, o1, s=s, p=ph, k=kh):

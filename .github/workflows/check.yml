@@ -32,11 +32,11 @@ jobs:
           python3 scripts/compile.py out/onnx/yolov8n.onnx out/images/cal again.nvtm
           cmp out/yolov8n.nvtm again.nvtm
           python3 scripts/compile.py out/onnx/lpr_spotter.onnx out/lpr/cal/spot again.nvtm yuv
-          cmp out/lpr_spotter.nvtm again.nvtm
+          cmp out/lpr-spotter-v13b.nvtm again.nvtm
           python3 scripts/compile.py out/onnx/lpr_stn_conv.onnx out/lpr/cal/stn again.nvtm signed
-          cmp out/lpr_stn.nvtm again.nvtm
-          python3 scripts/compile.py out/onnx/lpr_rec_nt.onnx out/lpr/cal/rec_half again.nvtm signed
-          cmp out/lpr_rec.nvtm again.nvtm
+          cmp out/lpr-world-v2-stn.nvtm again.nvtm
+          python3 scripts/compile.py out/onnx/lpr_rec_nt.onnx out/lpr/cal/rec again.nvtm signed
+          cmp out/lpr-world-v2-rec.nvtm again.nvtm
 
       - uses: actions/upload-artifact@v4
         with:

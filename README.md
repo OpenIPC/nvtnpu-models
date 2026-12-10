@@ -8,9 +8,13 @@ reading on OpenIPC firmware, with a compiler of this repository's own
 | model | input | what | engine time | memory |
 |---|---|---|---|---|
 | `yolov8n.nvtm` | 640x384 planar RGB | person, bicycle, car, motorcycle, bus, truck, cat, dog | 15.3 ms | 7.8 MB |
-| `lpr_spotter.nvtm` | 416x256 Y, U, V | licence plates, as oriented boxes | 6.3 ms | 2.9 MB |
-| `lpr_stn.nvtm` + `lpr_stn_head.bin` | 130x70 Y, U, V | where on a plate's crop its characters are | 0.14 ms | 0.1 MB |
-| `lpr_rec.nvtm` + `lpr_dec.bin` | 128x32 Y, U, V, twice a plate | the plate's text | 2 x 5.3 ms | 5.1 MB |
+| `lpr-spotter-v13b.nvtm` | 416x256 Y, U, V | licence plates, as oriented boxes | 6.3 ms | 2.9 MB |
+| `lpr-world-v2-stn.nvtm` + `lpr-world-v2-stn_head.bin` | 130x70 Y, U, V | where on a plate's crop its characters are | 0.14 ms | 0.1 MB |
+| `lpr-world-v2-rec.nvtm` + `lpr-world-v2-dec.bin` | 128x64 Y, U, V | the plate's text, and with `lpr-world-v2-region.bin` its country | not measured yet | 9.7 MB |
+
+Times are v1's, measured on an NT98566 (the spotter and the STN have not
+changed shape); the world recognizer reads the whole plate as well as its two
+rows, about one and a half times v1's two halves' work.
 
 The model is OpenIPC/xmnpu-models' LeakyReLU fine-tune of Ultralytics' COCO
 YOLOv8n, cut to those eight classes (`models.txt`), exported without its
@@ -20,13 +24,29 @@ the whole network on an NT98566, measured; the memory is the arena the camera
 allocates from its media pool, weights (4.6 MB) and activations together.
 Activation buffers whose lifetimes do not meet share memory (`emit.place`).
 
-The plate networks are the ones OpenIPC/xmnpu-models, svpnpu-models and
-sgsnpu-models compile for their NPUs (`lpr-onnx` in `sources.txt`), built by
-`scripts/lpr.sh`. The STN's pooled head (`lpr_stn_head.bin`) and the
-recognizer's attention decoder (`lpr_dec.bin`) run on the camera's CPU. The
-recognizer is compiled as one half of itself (`scripts/rec_nt.py`): the
-camera runs it on the top and the bottom of the crop and joins the two, the
-same arithmetic. All three take the camera's own BT.601 Y, U, V, less 128:
+The plate model is lpr-world-v2, the one OpenIPC/sgsnpu-models and
+svpnpu-models compile for their NPUs (`lpr-world-v2-onnx` in `sources.txt`):
+one recognizer for Russian and Soviet-era, Dutch, German, Belgian, French,
+Polish, Spanish, Italian and Chinese plates, a 90-glyph alphabet, and a
+country head. It is a named set (`scripts/lpr_set.py`): `lpr-world-v2.json`,
+its manifest, names its files and holds the alphabet, each country's plate
+formats and the countries' codes; majestic loads the files it names (its
+`lpr.model` setting picks a set). Built by `scripts/lpr.sh`. The STN's pooled
+head (`lpr-world-v2-stn_head.bin`, named after its STN), the recognizer's
+attention decoder and the country head run on the camera's CPU.
+
+The recognizer is compiled whole (`scripts/rec_nt.py`). It reads the crop as
+three streams of 128 steps -- the whole plate averaged two rows into one, the
+top rows and the bottom rows, the last two through the same layers -- which
+the original joins along the width. The engine joins along the channels only,
+so each stream is an output pair of its own (`feat0`, `proj0`, ... in the
+order they are joined) and the camera joins them, each at its own scale: the
+same arithmetic. The two-row average is a stride-(2, 1) convolution, the kind
+of layer the recognizer is made of; the row slices are views of the input,
+at its scale (`quant.scales`); and the row layers' weights are in the arena
+once, for both rows (`emit.Arena`). Before lpr-world-v2 the recognizer was
+compiled as one half and run twice; majestic still runs such a model that way.
+All three take the camera's own BT.601 Y, U, V, less 128:
 the spotter's first layer, which would have turned RGB into exactly that, is
 left out (`ir.drop_input_yuv`).
 

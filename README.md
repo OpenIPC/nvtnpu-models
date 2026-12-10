@@ -10,11 +10,12 @@ reading on OpenIPC firmware, with a compiler of this repository's own
 | `yolov8n.nvtm` | 640x384 planar RGB | person, bicycle, car, motorcycle, bus, truck, cat, dog | 15.3 ms | 7.8 MB |
 | `lpr-spotter-v13b.nvtm` | 416x256 Y, U, V | licence plates, as oriented boxes | 6.3 ms | 2.9 MB |
 | `lpr-world-v2-stn.nvtm` + `lpr-world-v2-stn_head.bin` | 130x70 Y, U, V | where on a plate's crop its characters are | 0.14 ms | 0.1 MB |
-| `lpr-world-v2-rec.nvtm` + `lpr-world-v2-dec.bin` | 128x64 Y, U, V | the plate's text, and with `lpr-world-v2-region.bin` its country | not measured yet | 9.7 MB |
+| `lpr-world-v2-rec.nvtm` + `lpr-world-v2-dec.bin` | 128x64 Y, U, V | the plate's text, and with `lpr-world-v2-region.bin` its country | about 18 ms | 9.7 MB |
 
-Times are v1's, measured on an NT98566 (the spotter and the STN have not
-changed shape); the world recognizer reads the whole plate as well as its two
-rows, about one and a half times v1's two halves' work.
+Measured on an NT98566 (majestic, stored looks): the three plate networks
+take 25.0 ms of engine a look together, against 19.5 ms with v1's half
+recognizer run twice; the spotter's and the STN's times are v1's, their
+shapes unchanged, so the whole recognizer is the rest.
 
 The model is OpenIPC/xmnpu-models' LeakyReLU fine-tune of Ultralytics' COCO
 YOLOv8n, cut to those eight classes (`models.txt`), exported without its

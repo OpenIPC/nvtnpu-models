@@ -212,12 +212,21 @@ def emit(nodes, q, inp, shape, outs, image_input=True):
     shp = shapes(nodes, inp, shape)
     loc = place(nodes, shp, outs, A, inp)
     layers, counts, ident = [], [], {}
+    view_of_input = set()
+    for n in nodes:  # views, and views of views, of the input
+        if n.kind == 'view' and (n.ins[0] == inp or n.ins[0] in view_of_input):
+            view_of_input.add(n.out)
     for n in nodes:
         if n.kind in ('concat', 'view'):
             continue
         xo, C, H, W, xb, xrow, xch = loc[n.ins[0]]
         yo, CO, HO, WO, yb, yrow, ych = loc[n.out]
         image = n.ins[0] == inp and image_input
+        # a view of the input (a whole recognizer's rows) is read as the
+        # input's int8 bytes: only a signed input is that; in image mode the
+        # engine would take the view for signed values the simulator does not
+        assert not (image_input and n.ins[0] in view_of_input), \
+            ('a view of an image-mode input', n.out)
         if n.kind == 'conv':
             qq = q[n.out]
             kh, kw = n.W.shape[2:]

@@ -46,7 +46,7 @@ def check(name, m):
 def main():
     out = Path(sys.argv[1])
     src = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "manifests.json"
-    manifests = {k: v for k, v in json.loads(src.read_text()).items() if not k.startswith("_")}
+    manifests = {k: v for k, v in json.loads(src.read_text(encoding="utf-8")).items() if not k.startswith("_")}
     for name, m in manifests.items():
         check(name, m)
         missing = [f for f in m["files"] if not (out / f).is_file()]
@@ -55,7 +55,7 @@ def main():
         path = out / f"{name}.json"
         # a plate model's .json is its own manifest (lpr_set.py): the model
         # block goes into it, and the alphabet there and here are one list
-        doc = json.loads(path.read_text()) if path.is_file() else {}
+        doc = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         if "chars" in doc and m.get("charset") != doc["chars"]:
             raise SystemExit(f"{name}: charset in manifests.json is not {path.name}'s chars")
         if "classes" in m:
@@ -67,7 +67,7 @@ def main():
         block["uncertain"] = m["uncertain"]
         block["files"] = {f: sha256(out / f) for f in m["files"]}
         doc["model"] = block
-        path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+        path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
         print(f"{name}.json: {m['output']}, rev {m['rev']}, {len(block['files'])} file(s)")
 
 

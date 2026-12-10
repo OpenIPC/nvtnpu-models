@@ -44,6 +44,7 @@ jobs:
           path: |
             out/*.nvtm
             out/*.bin
+            out/*.json
             out/eval.md
             out/lpr_eval.md
           retention-days: 7

@@ -63,12 +63,20 @@ class Arena:
     def __init__(self):
         self.size = 0
         self.blobs = []                  # (offset, bytes): the constant part of the arena
+        self.shared = {}                 # bytes -> offset, of the constants one copy serves
 
-    def alloc(self, n, data=None, align=0x100):
+    def alloc(self, n, data=None, align=0x100, share=False):
+        """`share`: constant bytes the engine only reads (a layer's weights), one
+        copy for every layer that has them -- a recognizer runs the same layers
+        over its top and its bottom rows."""
+        if share and data is not None and bytes(data) in self.shared:
+            return self.shared[bytes(data)]
         off = -(-self.size // align) * align
         self.size = off + n
         if data is not None:
             self.blobs.append((off, bytes(data)))
+            if share:
+                self.shared[bytes(data)] = off
         return off
 
 
@@ -204,12 +212,21 @@ def emit(nodes, q, inp, shape, outs, image_input=True):
     shp = shapes(nodes, inp, shape)
     loc = place(nodes, shp, outs, A, inp)
     layers, counts, ident = [], [], {}
+    view_of_input = set()
+    for n in nodes:  # views, and views of views, of the input
+        if n.kind == 'view' and (n.ins[0] == inp or n.ins[0] in view_of_input):
+            view_of_input.add(n.out)
     for n in nodes:
         if n.kind in ('concat', 'view'):
             continue
         xo, C, H, W, xb, xrow, xch = loc[n.ins[0]]
         yo, CO, HO, WO, yb, yrow, ych = loc[n.out]
         image = n.ins[0] == inp and image_input
+        # a view of the input (a whole recognizer's rows) is read as the
+        # input's int8 bytes: only a signed input is that; in image mode the
+        # engine would take the view for signed values the simulator does not
+        assert not (image_input and n.ins[0] in view_of_input), \
+            ('a view of an image-mode input', n.out)
         if n.kind == 'conv':
             qq = q[n.out]
             kh, kw = n.W.shape[2:]
@@ -220,7 +237,7 @@ def emit(nodes, q, inp, shape, outs, image_input=True):
             assert ph in (0, kh // 2) and pw in (0, kw // 2), ('the engine pads by half a kernel or not at all', n.out)
             wbits = qq.wq.size * 12
             assert wbits % 64 == 0, ('weight stream not a multiple of 64 bits', n.out)
-            a_w = A.alloc(wbits // 8, pack12(qq.wq))
+            a_w = A.alloc(wbits // 8, pack12(qq.wq), share=True)
             a_bn = A.alloc(8 * CO, b''.join(struct.pack('<Q', w) for w in bnwords(qq)))
 
             def need(o0, o1, s=s, p=ph, k=kh):

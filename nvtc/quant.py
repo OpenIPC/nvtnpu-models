@@ -38,11 +38,14 @@ def scales(nodes, inp, outs, amax, in_scale=1.0 / 255):
         r = uf.f(k); grp[r] = max(grp.get(r, 0.0), v)
     s = {}
     w16 = ir.wide(nodes, outs)
+    # a view of the input (a whole recognizer's rows) is the input's bytes: its
+    # scale; nothing else may share the input's group (a concat with it would
+    # rescale the input)
     for k in amax:
-        if k == inp: s[k] = in_scale
+        if k == inp or uf.f(k) == uf.f(inp): s[k] = in_scale
         elif k in w16: s[k] = amax[k] * 1.02 / 32767
         else: s[k] = grp[uf.f(k)] / 127.0
-    assert uf.f(inp) == inp, 'input tied to a group'
+    assert all(n.kind == 'view' for n in nodes if uf.f(n.out) == uf.f(inp)), 'input tied to a group'
     for o in outs: assert all(uf.f(o) != uf.f(k) or k == o for k in amax), o
     return s
 

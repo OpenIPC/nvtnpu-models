@@ -13,6 +13,8 @@
 # (20 thin-plate spline control points) -> the crop resampled to 128x64 ->
 # lpr_rec (features and their attention projection) -> lpr_dec.bin's
 # attention decoder -> text.
+import json
+import os
 import struct
 
 import cv2
@@ -22,6 +24,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 M601 = np.array([[0.299, 0.587, 0.114], [-0.169, -0.331, 0.5], [0.5, -0.419, -0.081]])
 CAMERA = M601           # the NT9856x's frames
 K, CLAMP = 20, 0.3
+# The alphabet of the first (Russian) models; a model with an lpr_manifest.json
+# beside its decoder names its own ("chars"), as majestic reads it.
 GLYPHS = list("0123456789ABCEHIKMOPTXY") + list("БГДЖЗИЛПФЦЧШЩЭЮЯ")
 
 
@@ -130,6 +134,9 @@ class Decoder:
         assert o == a.size
         self.embed, self.attn_h, self.attn_v, self.w_ih, self.w_hh, self.b, self.out_w, self.out_b = parts
         self.H = H
+        man = os.path.join(os.path.dirname(path), "lpr_manifest.json")
+        self.glyphs = json.load(open(man, encoding="utf-8"))["chars"] if os.path.exists(man) else GLYPHS
+        assert V == len(self.glyphs) + 3, (V, len(self.glyphs))
 
     def __call__(self, feat, proj):
         """feat [256,256], proj [256,128] -> text."""
@@ -148,7 +155,7 @@ class Decoder:
             if tok == 1:
                 break
             if tok >= 3:
-                text += GLYPHS[tok - 3]
+                text += self.glyphs[tok - 3]
         return text
 
 

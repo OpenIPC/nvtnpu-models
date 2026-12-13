@@ -11,16 +11,17 @@ recorders, with a compiler of this repository's own (`nvtc/`).
 | `lpr-spotter-v13b.nvtm` | 416x256 Y, U, V | licence plates, as oriented boxes | 6.3 ms | 2.9 MB |
 | `lpr-world-v2-stn.nvtm` + `lpr-world-v2-stn_head.bin` | 130x70 Y, U, V | where on a plate's crop its characters are | 0.14 ms | 0.1 MB |
 | `lpr-world-v2-rec.nvtm` + `lpr-world-v2-dec.bin` | 128x64 Y, U, V | the plate's text, and with `lpr-world-v2-region.bin` its country | about 18 ms | 9.7 MB |
-| `yunet-160x160.nvtm` | 160x160 planar RGB | faces on the top of a person's box: box, score, five landmarks | 1.58 ms | 1.0 MB |
-| `yunet-320x192.nvtm` | 320x192 planar RGB | faces in a whole frame: box, score, five landmarks | 3.61 ms | 1.5 MB |
+| `yunet-160x160.nvtm` | 160x160 planar RGB | faces on the top of a person's box: box, score, five landmarks | 1.58 ms (NT98332) | 1.0 MB |
+| `yunet-320x192.nvtm` | 320x192 planar RGB | faces in a whole frame: box, score, five landmarks | 3.61 ms (NT98332) | 1.5 MB |
 
 Measured on an NT98566 (majestic, stored looks): the three plate networks
 take 25.0 ms of engine a look together, against 19.5 ms with v1's half
 recognizer run twice; the spotter's and the STN's times are v1's, their
-shapes unchanged, so the whole recognizer is the rest. The face detectors'
-times were measured on an NT98332 (NA51103), whose engine computes the
-same (`HARDWARE.md`), with nothing else on it: `nvtm_run`'s time of one
-run, the median of 200.
+shapes unchanged, so the whole recognizer is the rest. The face detectors
+were checked and timed on an NT98332 (NA51103, the recorders), whose CNN is
+the same, with nothing else on it (`nvtm_run`'s time of one run, the median
+of 200); not yet on an NT9856x camera, so they are the recorders' for now
+(`HARDWARE.md`).
 
 The model is OpenIPC/xmnpu-models' LeakyReLU fine-tune of Ultralytics' COCO
 YOLOv8n, cut to those eight classes (`models.txt`), exported without its
@@ -140,9 +141,10 @@ images' labels, or if more than 5% of the confident detections (score 0.5, at
 IoU 0.6) of either side have no counterpart on the other (scoring at least
 0.4 there: a box found on both sides at 0.51 and 0.49 is not a loss).
 A face detector has no labels to score on (COCO has none for faces): FP32's
-faces are the reference, and it fails if the faces either side finds at
-score 0.6 with none on the other at IoU 0.5 (scoring at least 0.5 there)
-number more than 5% of FP32's.
+faces are the reference, matched one to one, and it fails if the faces
+either side finds at score 0.6 with none on the other at IoU 0.5 (scoring at
+least 0.5 there) number more than 5% of FP32's, or if FP32 finds fewer than
+10.
 
 Measured on a local build of this commit (the release notes carry each
 release's own):
@@ -175,5 +177,7 @@ workflow, run by hand.
 ## Licence
 
 AGPL-3.0 (`LICENSE`). The YuNet weights the face detectors are compiled
-from are MIT (Copyright (c) 2020 Shiqi Yu, opencv_zoo's
-`models/face_detection_yunet/LICENSE`).
+from are MIT (Copyright (c) 2020 Shiqi Yu): its notice, opencv_zoo's
+`models/face_detection_yunet/LICENSE` at the pinned revision, is
+`licenses/yunet-LICENSE`, released beside the models as
+`yunet-LICENSE.txt`.

@@ -14,7 +14,8 @@
 # without, either side's, may number at most MAX_UNMATCHED of FP32's faces,
 # as eval.py counts, or this exits non-zero. Also reported: recall and
 # precision at PASS_SCORE, the scores' and boxes' differences, and the
-# landmarks' distance from FP32's, as a share of the face's width.
+# landmarks' distance from FP32's, as a share of the face's width. Faces are
+# matched one to one; fewer than MIN_FACES of FP32's fail the check too.
 #
 # decode() is the reference decode for the camera, of the .nvtm's twelve int16
 # outputs (each element times its tensor's scale, FORMAT.md):
@@ -41,6 +42,7 @@ from nvtc import ir, quant, sim  # noqa: E402
 from compile import calibration  # noqa: E402
 
 PASS_SCORE, PASS_IOU, MARGIN, MAX_UNMATCHED = 0.6, 0.5, 0.1, 0.05
+MIN_FACES = 10      # FP32 finds 70 and 33 on the release's pictures, 23 and 13 on CI's
 STRIDES = (8, 16, 32)
 
 
@@ -77,10 +79,19 @@ def overlap(a, b):
     return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
 
 
-def best(d, others):
-    """the face of others overlapping d most, and by how much"""
-    m = max(others, key=lambda e: overlap(d, e), default=None)
-    return m, (overlap(d, m) if m else 0.0)
+def match(xs, ys):
+    """One to one, the pairs overlapping most first: [(x, y)] with IoU >= PASS_IOU.
+    A face can stand for one face of the other side only."""
+    pairs = sorted(((overlap(x, y), i, j) for i, x in enumerate(xs) for j, y in enumerate(ys)), reverse=True)
+    used_x, used_y, out = set(), set(), []
+    for iou, i, j in pairs:
+        if iou < PASS_IOU:
+            break
+        if i not in used_x and j not in used_y:
+            used_x.add(i)
+            used_y.add(j)
+            out.append((xs[i], ys[j], iou))
+    return out
 
 
 def main(onnx_path, nvtm_path, pic_dir, out_md):
@@ -102,22 +113,20 @@ def main(onnx_path, nvtm_path, pic_dir, out_md):
         si = [d for d in di if d[4] >= PASS_SCORE]
         ref_n += len(sf)
         int8_n += len(si)
-        for d in sf:
-            m, iou = best(d, di)
-            if iou >= PASS_IOU:
-                dscore.append(abs(m[4] - d[4]))
-                diou.append(iou)
-                dkps.append(np.hypot(*(np.subtract(m[5:], d[5:]).reshape(5, 2).T)).mean() / (d[2] - d[0]))
-                tp += m[4] >= PASS_SCORE
-            else:
-                unmatched += 1
-        for d in si:
-            m, iou = best(d, df)
-            if iou >= PASS_IOU:
-                int8_tp += m[4] >= PASS_SCORE
-            else:
-                unmatched += 1
-    ok = unmatched <= MAX_UNMATCHED * max(ref_n, 1)
+        # the gate: each side's faces at PASS_SCORE against the other's
+        # down to PASS_SCORE - MARGIN
+        for d, m, iou in match(sf, di):
+            dscore.append(abs(m[4] - d[4]))
+            diou.append(iou)
+            dkps.append(np.hypot(*(np.subtract(m[5:], d[5:]).reshape(5, 2).T)).mean() / (d[2] - d[0]))
+        unmatched += len(sf) - len(match(sf, di)) + len(si) - len(match(si, df))
+        # recall and precision: both sides at PASS_SCORE
+        both = len(match(sf, si))
+        tp += both
+        int8_tp += both
+    ok = unmatched <= MAX_UNMATCHED * max(ref_n, 1) and ref_n >= MIN_FACES
+    if ref_n < MIN_FACES:
+        print(f'{nvtm_path}: FP32 finds {ref_n} faces, fewer than {MIN_FACES}: nothing to compare')
     rec, prec = tp / max(ref_n, 1), int8_tp / max(int8_n, 1)
     row = (f'| {os.path.basename(nvtm_path)} | {len(pics)} | {ref_n} | {int8_n} | {rec:.3f} | {prec:.3f} | '
            f'{unmatched} of {ref_n} | {np.mean(diou) if diou else 0:.3f} | '

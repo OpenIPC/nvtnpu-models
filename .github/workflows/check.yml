@@ -49,6 +49,7 @@ jobs:
             out/*.nvtm
             out/*.bin
             out/*.json
+            out/*-LICENSE.txt
             out/eval.md
             out/face_eval.md
             out/lpr_eval.md

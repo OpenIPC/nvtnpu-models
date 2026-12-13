@@ -101,7 +101,12 @@ def load(path):
             a_, b_ = n.input
             if prod.get(a_) is not None and prod[a_].op_type == 'Resize':
                 a_, b_ = b_, a_
-            C = shape_of(nodes, g.input[0].name, [d.dim_value for d in g.input[0].type.tensor_type.shape.dim])[b_][0]
+            # the eltwise path reads its input row for row at the output's
+            # size, as signed bytes: no broadcast, and not the image input
+            assert g.input[0].name not in (a_, b_), ('an Add of the image input', n.name)
+            shp_ = shape_of(nodes, g.input[0].name, [d.dim_value for d in g.input[0].type.tensor_type.shape.dim])
+            assert shp_[a_] == shp_[b_], ('an Add of two shapes (broadcast)', n.name, shp_[a_], shp_[b_])
+            C = shp_[b_][0]
             nodes.append(conv_node([b_, a_], n.output[0], np.eye(C).reshape(C, C, 1, 1), np.zeros(C), (1, 1), (0, 0),
                                    None, a_, preact=False))
         elif n.op_type == 'Slice':

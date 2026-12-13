@@ -2,7 +2,8 @@
 
 Everything nvtc's simulator (`nvtc/sim.py`) and emitter (`nvtc/emit.py`) assume
 about the engine, and how each fact was established. All of it was measured on
-an NT98566 (NA51089) camera running OpenIPC, by programming the engine directly
+an NT98566 (NA51089) camera running OpenIPC, except two things the face
+detectors added, measured on an NA51103 only (below), by programming the engine directly
 with linked-list programs (`nvtc/ll.py`) through the kernel driver `kdrv_ai.ko`
 alone, and comparing its output with numpy on random data. A rule is in this
 file only if every test of it was bit-exact.
@@ -36,10 +37,12 @@ coco128 person crops (000000000241, person 4; 000000000308, 2;
 000000000536, 2; 000000000136, 0, which has no face), in 1.58 ms a run,
 and those of `yunet-320x192.nvtm` on three coco128 pictures (000000000308,
 000000000395, 000000000536), in 3.61 ms (the CNN at 600 MHz, nothing else
-on it). Two things only YuNet has were measured by these runs: an
-eltwise add with no activation after it, its other input int8 (the neck's
-sums, as identity 1x1 convolutions: `ir.load`'s Add), and layers whose
-input has zero channels with zero weights (`ir.pad_streams`).
+on it). Two things only YuNet has were measured by these runs, and on
+the NA51103 only, not yet on an NT9856x: an eltwise add with no activation
+after it, its other input int8 (the neck's sums, as identity 1x1
+convolutions: `ir.load`'s Add), and layers whose input has zero channels
+with zero weights (`ir.pad_streams`). Until they are, the face detectors
+are checked on the recorders, not on the cameras.
 
 ## Data
 

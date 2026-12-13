@@ -25,6 +25,22 @@ convolutions (0.14 ms) and the recognizer's half (5.3 ms; it runs twice a
 plate). The tests below that name a shape were each a network of one or two
 layers, built for the one question.
 
+The NA51103 (NT98332, the recorders) has the same CNN. On one running
+OpenIPC's open AI driver (opennovatek's `open_kdrv_ai`, its `tools/nvtm_run`
+running a `.nvtm` through the driver's user link-list commands), the
+released `yolov8n.nvtm` gave all six outputs equal to the simulator's
+(opennovatek's `docs/ai.md`), and the face detectors (`models.txt`) were
+checked the same way on their shared-buffer builds: all twelve outputs of
+`yunet-160x160.nvtm` equalled the simulator's, byte for byte, on four
+coco128 person crops (000000000241, person 4; 000000000308, 2;
+000000000536, 2; 000000000136, 0, which has no face), in 1.58 ms a run,
+and those of `yunet-320x192.nvtm` on three coco128 pictures (000000000308,
+000000000395, 000000000536), in 3.61 ms (the CNN at 600 MHz, nothing else
+on it). Two things only YuNet has were measured by these runs: an
+eltwise add with no activation after it, its other input int8 (the neck's
+sums, as identity 1x1 convolutions: `ir.load`'s Add), and layers whose
+input has zero channels with zero weights (`ir.pad_streams`).
+
 ## Data
 
 - Feature maps are planar: channel `c`, row `y`, column `x` of a `C x H x W`

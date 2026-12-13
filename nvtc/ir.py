@@ -91,6 +91,19 @@ def load(path):
         elif n.op_type == 'Concat':
             assert a['axis'] == 1
             nodes.append(Node('concat', n.input, n.output[0]))
+        elif n.op_type == 'Add':
+            # a sum of two tensors no convolution of its own can take as its
+            # residual (YuNet's neck: a backbone map, which a maxpool reads
+            # too, plus the upsampled map below it): an identity 1x1
+            # convolution over one, the other added by the engine's eltwise
+            # path, as ResNet's add (before the activation; there is none)
+            assert len(n.input) == 2 and not any(i in init for i in n.input), ('an Add of two tensors only', n.name)
+            a_, b_ = n.input
+            if prod.get(a_) is not None and prod[a_].op_type == 'Resize':
+                a_, b_ = b_, a_
+            C = shape_of(nodes, g.input[0].name, [d.dim_value for d in g.input[0].type.tensor_type.shape.dim])[b_][0]
+            nodes.append(conv_node([b_, a_], n.output[0], np.eye(C).reshape(C, C, 1, 1), np.zeros(C), (1, 1), (0, 0),
+                                   None, a_, preact=False))
         elif n.op_type == 'Slice':
             # rows and columns of a tensor: a view of it, no work for the engine
             st_, en_, ax_ = (list(init[x]) for x in n.input[1:4])
@@ -114,7 +127,38 @@ def load(path):
     shape = [d.dim_value for d in g.input[0].type.tensor_type.shape.dim]
     outs = [o.name for o in g.output]
     lower(nodes, inp, shape)
+    pad_streams(nodes, outs)
     return nodes, inp, shape, outs
+
+
+def pad_streams(nodes, outs):
+    """The engine's weight stream must be a multiple of 64 bits (HARDWARE.md).
+    A layer whose weights are not (YuNet's heads: a 3x3 over the one or ten
+    maps of a 1x1 before it) reads more input channels, zero ones: the 1x1
+    before it, its only reader, makes them with zero weights and bias, and
+    this layer's weights for them are zero. The sums are the same. Layers
+    that already fill whole words are not touched."""
+    readers = {}
+    for n in nodes:
+        for i in n.ins:
+            readers.setdefault(i, []).append(n)
+    prod = {n.out: n for n in nodes}
+    for n in nodes:
+        if n.kind != 'conv' or n.W.size * 12 % 64 == 0:
+            continue
+        p = prod.get(n.ins[0])
+        if p is None or p.kind != 'conv' or readers[p.out] != [n] or p.out in outs or p.res:
+            # left as it is: emit refuses it, unless it never gets there (the
+            # plate spotter's colour conversion, which compile.py drops)
+            continue
+        CO, CI = n.W.shape[:2]
+        c = next((c for c in range(CI + 1, CI + 17) if CO * c * n.W.shape[2] * n.W.shape[3] * 12 % 64 == 0), None)
+        assert c, ('no channel count makes whole 64-bit words', n.out)
+        p.W = np.concatenate([p.W, np.zeros((c - CI,) + p.W.shape[1:])])
+        p.b = np.concatenate([p.b, np.zeros(c - CI)])
+        p.padded = c - CI
+        n.W = np.concatenate([n.W, np.zeros((CO, c - CI) + n.W.shape[2:])], 1)
+        assert p.W.size * 12 % 64 == 0, ('widened layer not a multiple of 64 bits', p.out)
 
 
 def conv_node(ins, out, W, b, stride, pad, act, res, preact=True):

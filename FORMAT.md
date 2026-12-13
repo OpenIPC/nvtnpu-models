@@ -30,7 +30,12 @@ planar `C x H x W` at its offset. The value an element stands for is
   that, with the layer left out (the plate spotter), so the camera's NV12
   goes in as it is.
 
-The outputs are int16 maps.
+The outputs are int16 maps, each element times its tensor's scale the
+network's value; what they mean is the model's (README.md). The scales are
+the calibration's and change from build to build, so a loader takes them
+from this table, not from a constant: a face detector's twelve maps
+(`yunet-*.nvtm`), decoded on the CPU, are an example (`scripts/yunet_eval.py`,
+each model's `.json`).
 
 ## Running it
 

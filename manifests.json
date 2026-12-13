@@ -1,5 +1,5 @@
 {
- "_": "What each model is, for anything that handles its outputs without knowing it: scripts/manifest.py writes each entry into <name>.json, the detector's class per output channel as \"classes\" and the rest as its \"model\" block, with the sha256 of its files. uncertain is the score range a result is doubtful in: for yolov8n, until operating points are measured on this engine, the range of majestic's default thresholds; for the plate networks, xmnpu-models' for the same networks. rev goes up whenever a file of the model changes.",
+ "_": "What each model is, for anything that handles its outputs without knowing it: scripts/manifest.py writes each entry into <name>.json, the detector's class per output channel as \"classes\" and the rest as its \"model\" block, with the sha256 of its files. uncertain is the score range a result is doubtful in: for yolov8n, until operating points are measured on this engine, the range of majestic's default thresholds; for the plate networks, xmnpu-models' for the same networks. rev goes up whenever a file of the model changes. A face detector's decode (output \"faces\") is described in its \"decode\" block, with each output's shape and scale read from the .nvtm (scripts/yunet_eval.py's decode() is the reference): for YuNet, uncertain is the range between OpenCV's FaceDetectorYN thresholds in common use, 0.6 and opencv_zoo's 0.9.",
  "yolov8n": {
   "rev": 1,
   "output": "boxes",
@@ -165,6 +165,70 @@
    "lpr-world-v2-rec.nvtm",
    "lpr-world-v2-dec.bin",
    "lpr-world-v2-region.bin"
+  ]
+ },
+ "yunet-160x160": {
+  "rev": 1,
+  "output": "faces",
+  "labels": [
+   "face"
+  ],
+  "input": {
+   "w": 160,
+   "h": 160,
+   "format": "rgb_planar"
+  },
+  "uncertain": [
+   0.6,
+   0.9
+  ],
+  "decode": {
+   "kind": "yunet",
+   "strides": [
+    8,
+    16,
+    32
+   ],
+   "maps": "per stride s: cls_s, obj_s (1 x H/s x W/s, logits), bbox_s (4 x H/s x W/s), kps_s (10 x H/s x W/s); value = int16 element * the output's scale",
+   "score": "sqrt(sigmoid(cls) * sigmoid(obj)) at each cell (column c, row r)",
+   "box": "centre x = (c + bbox[0]) * s, y = (r + bbox[1]) * s; width = exp(bbox[2]) * s, height = exp(bbox[3]) * s; input pixels",
+   "landmarks": "right eye, left eye, nose tip, right mouth corner, left mouth corner: x = (c + kps[2i]) * s, y = (r + kps[2i + 1]) * s",
+   "nms": 0.3
+  },
+  "files": [
+   "yunet-160x160.nvtm"
+  ]
+ },
+ "yunet-320x192": {
+  "rev": 1,
+  "output": "faces",
+  "labels": [
+   "face"
+  ],
+  "input": {
+   "w": 320,
+   "h": 192,
+   "format": "rgb_planar"
+  },
+  "uncertain": [
+   0.6,
+   0.9
+  ],
+  "decode": {
+   "kind": "yunet",
+   "strides": [
+    8,
+    16,
+    32
+   ],
+   "maps": "per stride s: cls_s, obj_s (1 x H/s x W/s, logits), bbox_s (4 x H/s x W/s), kps_s (10 x H/s x W/s); value = int16 element * the output's scale",
+   "score": "sqrt(sigmoid(cls) * sigmoid(obj)) at each cell (column c, row r)",
+   "box": "centre x = (c + bbox[0]) * s, y = (r + bbox[1]) * s; width = exp(bbox[2]) * s, height = exp(bbox[3]) * s; input pixels",
+   "landmarks": "right eye, left eye, nose tip, right mouth corner, left mouth corner: x = (c + kps[2i]) * s, y = (r + kps[2i + 1]) * s",
+   "nms": 0.3
+  },
+  "files": [
+   "yunet-320x192.nvtm"
   ]
  }
 }

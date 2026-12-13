@@ -8,3 +8,23 @@
 # COCO YOLOv8n, cut to eight classes (person, bicycle, car, motorcycle, bus,
 # truck, cat, dog). This engine has no SiLU; LeakyReLU folds into each layer.
 yolov8n    yolov8n-lrelu-c8.pt   384  640  0,1,2,3,4,5,6,7  0,1,2,3,5,7,15,16
+#
+# YuNet is OpenCV's face detector (opencv_zoo's face_detection_yunet, MIT): a
+# box, a score and five landmarks a face, from twelve maps the camera decodes
+# (scripts/yunet_eval.py). Its lines read: name, the ONNX, H, W, and the
+# pictures it is calibrated and checked on: persons, the top of each person's
+# box in the coco128 pictures (scripts/yunet_crops.py), what a recorder hands
+# it after the person detector; frames, the pictures whole.
+#
+# yunet-160x160: on the top of a person's box, the second stage after
+# yolov8n. A head and shoulders square scaled to 160x160 puts the face at
+# 17 to 82 pixels wide (FP32's faces on the eval crops), inside the 10 to 300
+# YuNet was trained for, with room to spare at both ends; every side must be
+# a multiple of its stride 32, and 128 would bring the smallest faces of a
+# distant person's crop near YuNet's 10.
+# yunet-320x192: on a whole frame, at yolov8n's 5:3 (half its 640x384), so a
+# 16:9 picture is squeezed as little as yolov8n's is. It finds faces from
+# 10 of its 320 pixels wide: 60 on a 1920-wide frame. Costs 2.3 times the
+# 160x160's engine time (README.md).
+yunet-160x160  face_detection_yunet_2023mar.onnx  160  160  persons  -
+yunet-320x192  face_detection_yunet_2023mar.onnx  192  320  frames   -

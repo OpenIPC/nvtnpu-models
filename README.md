@@ -2,8 +2,8 @@
 
 Networks compiled for the CNN engine of Novatek's NT9856x (NA51089: NT98562,
 NT98566) camera SoCs, for majestic's object detection and licence-plate
-reading on OpenIPC firmware, with a compiler of this repository's own
-(`nvtc/`).
+reading on OpenIPC firmware, and the same engine in the NA51103 (NT98332)
+recorders, with a compiler of this repository's own (`nvtc/`).
 
 | model | input | what | engine time | memory |
 |---|---|---|---|---|
@@ -11,11 +11,16 @@ reading on OpenIPC firmware, with a compiler of this repository's own
 | `lpr-spotter-v13b.nvtm` | 416x256 Y, U, V | licence plates, as oriented boxes | 6.3 ms | 2.9 MB |
 | `lpr-world-v2-stn.nvtm` + `lpr-world-v2-stn_head.bin` | 130x70 Y, U, V | where on a plate's crop its characters are | 0.14 ms | 0.1 MB |
 | `lpr-world-v2-rec.nvtm` + `lpr-world-v2-dec.bin` | 128x64 Y, U, V | the plate's text, and with `lpr-world-v2-region.bin` its country | about 18 ms | 9.7 MB |
+| `yunet-160x160.nvtm` | 160x160 planar RGB | faces on the top of a person's box: box, score, five landmarks | 1.58 ms | 1.0 MB |
+| `yunet-320x192.nvtm` | 320x192 planar RGB | faces in a whole frame: box, score, five landmarks | 3.61 ms | 1.5 MB |
 
 Measured on an NT98566 (majestic, stored looks): the three plate networks
 take 25.0 ms of engine a look together, against 19.5 ms with v1's half
 recognizer run twice; the spotter's and the STN's times are v1's, their
-shapes unchanged, so the whole recognizer is the rest.
+shapes unchanged, so the whole recognizer is the rest. The face detectors'
+times were measured on an NT98332 (NA51103), whose engine computes the
+same (`HARDWARE.md`), with nothing else on it: `nvtm_run`'s time of one
+run, the median of 200.
 
 The model is OpenIPC/xmnpu-models' LeakyReLU fine-tune of Ultralytics' COCO
 YOLOv8n, cut to those eight classes (`models.txt`), exported without its
@@ -55,6 +60,32 @@ Each model comes with `<name>.json` (`manifests.json`, `scripts/manifest.py`):
 what each class channel is to the camera (human, vehicle, animal) and a
 `model` block with the labels, input, revision and the sha256 of its files.
 
+The face detector is OpenCV's YuNet (opencv_zoo's `face_detection_yunet`,
+`face_detection_yunet_2023mar.onnx` in `sources.txt`, MIT), 53,112
+parameters of plain convolutions and ReLU, at two sizes (`models.txt` has
+why): 160x160 for the top of a person's box (`scripts/yunet_crops.py`'s
+`head_crop` is the square it is calibrated and checked on), the second stage
+after yolov8n, and 320x192 for a whole frame. Exported by
+`scripts/yunet_export.py` without its Transpose, Reshape and Sigmoid
+tails: twelve int16 maps, for each stride s of 8, 16 and 32 at
+`H/s x W/s`:
+
+| output | maps | what (value = element x the tensor's scale) |
+|---|---|---|
+| `cls_s` | 1 | face logit |
+| `obj_s` | 1 | objectness logit; the score is `sqrt(sigmoid(cls) * sigmoid(obj))` |
+| `bbox_s` | 4 | at column c, row r: centre `((c + b0) s, (r + b1) s)`, size `(e^b2 s, e^b3 s)` |
+| `kps_s` | 10 | right eye, left eye, nose tip, right and left mouth corner: `((c + k2i) s, (r + k2i+1) s)` |
+
+in input pixels, then NMS (0.3); OpenCV's `FaceDetectorYN` decode, the
+sigmoids moved out of the network. `scripts/yunet_eval.py`'s `decode()` is
+the reference (it gives OpenCV's faces to 1e-4 pixel on the float model),
+and each model's `.json` has the same in its `decode` block with every
+output's shape and scale (`outputs`); the scales are per build, so a
+camera reads them from the `.nvtm` (`FORMAT.md`). The network takes the
+engine's planar R, G, B as 0..1 like yolov8n: YuNet's own input, B, G, R as
+0..255, is folded into its first layer.
+
 ## Why a compiler of its own
 
 Novatek's model compiler for this engine is not available, so nvtc takes the
@@ -73,7 +104,10 @@ shared-buffer build that is released equal them too (`HARDWARE.md`).
                engine has no layer for is rewritten into what it has:
                depthwise convolutions as dense ones, a stride (2, 1) as stride
                1 and a view, a mean over rows as 3x1 convolutions, a 1x13
-               kernel as two 1x7s over zero margins
+               kernel as two 1x7s over zero margins, an Add of two tensors as
+               an identity 1x1 convolution with the other added; a layer whose
+               weights would not fill whole 64-bit words reads zero channels
+               more (the 1x1 before it makes them)
     quant.py   calibration and quantization: int8 activations, per tensor (the
                members of a Concat share one scale); 12-bit weights per output
                channel; requantization through the engine's 24-bit per-channel
@@ -96,12 +130,19 @@ int8 against FP32 on the other 104 (`scripts/eval.py`, into `out/eval.md`);
 then builds the plate networks (`scripts/lpr.sh`), calibrated on 300
 synthetic plates pasted into coco128 pictures and checked on 300 others
 (`scripts/lpr_eval.py`, into `out/lpr_eval.md`) as xmnpu-models checks its
-own; and writes each model's `.json`.
+own; the face detectors, the 160x160 calibrated on the tops of the persons
+labelled in those 24 images and checked on those of the other 104, the
+320x192 on the images whole (`scripts/yunet_eval.py`, into
+`out/face_eval.md`); and writes each model's `.json`.
 The int8 side is the simulator, so the check is what the camera computes. A
 model fails it if int8 loses more than 0.015 mAP50-95 against FP32 on the
 images' labels, or if more than 5% of the confident detections (score 0.5, at
 IoU 0.6) of either side have no counterpart on the other (scoring at least
 0.4 there: a box found on both sides at 0.51 and 0.49 is not a loss).
+A face detector has no labels to score on (COCO has none for faces): FP32's
+faces are the reference, and it fails if the faces either side finds at
+score 0.6 with none on the other at IoU 0.5 (scoring at least 0.5 there)
+number more than 5% of FP32's.
 
 Measured on a local build of this commit (the release notes carry each
 release's own):
@@ -109,6 +150,18 @@ release's own):
 | model | images | FP32 mAP50 / 50-95 | int8 mAP50 / 50-95 | unmatched at score 0.5, IoU 0.6 |
 |---|---|---|---|---|
 | yolov8n.nvtm | 104 | 0.595 / 0.437 | 0.593 / 0.435 | 2 of 110 |
+
+| model | pictures | FP32 faces | int8 faces | recall | precision | unmatched | box IoU | score diff, max | landmarks, of the face's width |
+|---|---|---|---|---|---|---|---|---|---|
+| yunet-160x160.nvtm | 120 | 70 | 71 | 0.986 | 0.972 | 0 of 70 | 0.953 | 0.069 | 0.024 |
+| yunet-320x192.nvtm | 104 | 33 | 30 | 0.909 | 1.000 | 0 of 33 | 0.956 | 0.085 | 0.021 |
+
+The pictures are 120 person crops of the 104 images for the 160x160, the
+104 images for the 320x192. Recall: FP32's faces at score 0.6 that int8
+finds at 0.6 too (IoU 0.5); precision: the other way round; box IoU, score
+and landmarks are those of the faces both find, the landmarks' mean distance
+from FP32's as a share of the face's width. The three faces the
+320x192's recall misses, int8 scores 0.5 to 0.6.
 
 The build is reproducible: the same commit gives the same `.nvtm` bytes
 (checked on every pull request). Releases are made only by the `release`
@@ -121,4 +174,6 @@ workflow, run by hand.
 
 ## Licence
 
-AGPL-3.0 (`LICENSE`).
+AGPL-3.0 (`LICENSE`). The YuNet weights the face detectors are compiled
+from are MIT (Copyright (c) 2020 Shiqi Yu, opencv_zoo's
+`models/face_detection_yunet/LICENSE`).

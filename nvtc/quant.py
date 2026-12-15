@@ -67,6 +67,10 @@ def qconv(n, s, outs):
     sw = np.abs(W).reshape(CO, -1).max(1) / 2047; sw[sw == 0] = 1
     q.wq = np.clip(np.round(W / sw[:, None, None, None]), -2047, 2047).astype(np.int64)
     M = sx * sw / u
+    # the zero channels ir.pad_streams added compute 0 whatever their alpha:
+    # 0, so they do not set the shift the others get (other all-zero
+    # channels keep theirs, so the models built before stay the same bytes)
+    M[CO - getattr(n, 'padded', 0):] = 0
     q.SA = fit_shift(float(M.max()), 2 ** 23 - 1)
     q.alpha = np.round(M * 2 ** q.SA).astype(np.int64)
     q.SB = q.CSB = 0

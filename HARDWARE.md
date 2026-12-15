@@ -2,7 +2,8 @@
 
 Everything nvtc's simulator (`nvtc/sim.py`) and emitter (`nvtc/emit.py`) assume
 about the engine, and how each fact was established. All of it was measured on
-an NT98566 (NA51089) camera running OpenIPC, by programming the engine directly
+an NT98566 (NA51089) camera running OpenIPC, except two things the face
+detectors added, measured on an NA51103 only (below), by programming the engine directly
 with linked-list programs (`nvtc/ll.py`) through the kernel driver `kdrv_ai.ko`
 alone, and comparing its output with numpy on random data. A rule is in this
 file only if every test of it was bit-exact.
@@ -24,6 +25,24 @@ one, on synthetic plates: the spotter (6.3 ms, its input Y, U, V), the STN's
 convolutions (0.14 ms) and the recognizer's half (5.3 ms; it runs twice a
 plate). The tests below that name a shape were each a network of one or two
 layers, built for the one question.
+
+The NA51103 (NT98332, the recorders) has the same CNN. On one running
+OpenIPC's open AI driver (opennovatek's `open_kdrv_ai`, its `tools/nvtm_run`
+running a `.nvtm` through the driver's user link-list commands), the
+released `yolov8n.nvtm` gave all six outputs equal to the simulator's
+(opennovatek's `docs/ai.md`), and the face detectors (`models.txt`) were
+checked the same way on their shared-buffer builds: all twelve outputs of
+`yunet-160x160.nvtm` equalled the simulator's, byte for byte, on four
+coco128 person crops (000000000241, person 4; 000000000308, 2;
+000000000536, 2; 000000000136, 0, which has no face), in 1.58 ms a run,
+and those of `yunet-320x192.nvtm` on three coco128 pictures (000000000308,
+000000000395, 000000000536), in 3.61 ms (the CNN at 600 MHz, nothing else
+on it). Two things only YuNet has were measured by these runs, and on
+the NA51103 only, not yet on an NT9856x: an eltwise add with no activation
+after it, its other input int8 (the neck's sums, as identity 1x1
+convolutions: `ir.load`'s Add), and layers whose input has zero channels
+with zero weights (`ir.pad_streams`). Until they are, the face detectors
+are checked on the recorders, not on the cameras.
 
 ## Data
 

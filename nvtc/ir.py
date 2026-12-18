@@ -17,7 +17,10 @@ class Node:
     def __repr__(self):
         return f'{self.kind}({",".join(self.ins)} -> {self.out})'
 
-def load(path):
+def load(path, dw_chunk=None):
+    """dw_chunk: (least channels, multiply-adds 3x3, multiply-adds 1x1): a
+    depthwise convolution dearer than that as the engine's dense one runs as
+    one dense convolution per slice of its channels (lower); None: never."""
     m = onnx.load(path)
     g = m.graph
     for i, n in enumerate(g.node):       # fused nodes are tracked by name: every node has one
@@ -40,6 +43,7 @@ def load(path):
             assert set(a.get('dilations', [1, 1])) == {1}
             W = init[n.input[1]].astype(np.float64); b = init[n.input[2]].astype(np.float64) if len(n.input) > 2 else np.zeros(W.shape[0])
             groups = a.get('group', 1)
+            depthwise = groups > 1 and W.shape[:2] == (groups, 1)
             if groups > 1:
                 # the engine has no grouped convolution: a group's weights go on
                 # the diagonal of a dense one, zero elsewhere, which sums the same
@@ -70,6 +74,7 @@ def load(path):
                     act = slope(u2[0]); done.add(u2[0].name); out = u2[0].output[0]
             nodes.append(conv_node([n.input[0]] + ([res] if res else []), out, W, b, (st[0], st[1]), (pads[0], pads[1]),
                                    act, res, preact))
+            nodes[-1].depthwise = depthwise
         elif n.op_type == 'AveragePool':
             # a mean over a column of kh rows (kernel (kh, 1), stride (kh, 1),
             # on kh rows): the engine pools square windows only, so a kh+1 x 1
@@ -131,7 +136,7 @@ def load(path):
     inp = g.input[0].name
     shape = [d.dim_value for d in g.input[0].type.tensor_type.shape.dim]
     outs = [o.name for o in g.output]
-    lower(nodes, inp, shape)
+    lower(nodes, inp, shape, dw_chunk)
     pad_streams(nodes, outs)
     return nodes, inp, shape, outs
 
@@ -217,7 +222,14 @@ MAX_KW = 7          # the widest row kernel the engine has (1x7; square ones go 
 TALL_LIMIT = 65536  # bytes of input a pass of a k x 1 kernel reads at most (measured; 3x3 takes 129024)
 
 
-def lower(nodes, inp, shape):
+def dense_macs(n, shp):
+    """multiply-adds of a convolution as the engine runs it, dense"""
+    C, H, W = shp[n.ins[0]]
+    HO, WO = (H + 2 * n.ph - n.W.shape[2]) // n.sh + 1, (W + 2 * n.pw - n.W.shape[3]) // n.sw + 1
+    return n.W.size * HO * WO
+
+
+def lower(nodes, inp, shape, dw_chunk=None):
     """What the engine cannot run as ONNX has it, rewritten into what it can:
     - a convolution at an uneven stride (sh, sw): at stride 1, then a view
       that keeps every sh-th row;
@@ -226,14 +238,62 @@ def lower(nodes, inp, shape):
     - a 1 x KW convolution wider than the engine's widest (1 x 7): split in
       two, one over the columns left of each, one over those right, the
       second adding the first's result (its residual), on views of the input
-      that reach into zero columns beside it (margins).
+      that reach into zero columns beside it (margins);
+    - a depthwise convolution that, dense as the engine has it, would cost
+      more multiply-adds than dw_chunk[1] (a 3x3) or dw_chunk[2] (a 1x1): one
+      dense convolution per slice of its channels instead, the slices halved
+      until each costs no more or is dw_chunk[0] channels, each on a view of
+      its channels (and of its residual's), writing its slice of one buffer
+      (a Concat). The sums are the same: the slices' weights off the
+      diagonal were zeros;
+    - a K x K convolution over a whole K x K map, K above 5 (a fully
+      connected layer, as SFace's): K passes of a 1 x K kernel, one over each
+      row (a view), each adding the last one's int16 sum (its residual).
     The engine reads a view's rows at its row offset only with IN_IS_HSTRIPE
     (emit.py)."""
     shp = shape_of(nodes, inp, shape)
     i = 0
     while i < len(nodes):
         n = nodes[i]
-        if n.kind == 'conv' and n.sh != n.sw:
+        if n.kind == 'conv' and getattr(n, 'depthwise', False) and dw_chunk and n.W.shape[0] > dw_chunk[0] \
+                and dense_macs(n, shp) > dw_chunk[1 if n.W.shape[2] > 1 else 2]:
+            C, k = n.W.shape[0], n.W.shape[0]
+            while k > dw_chunk[0] and dense_macs(n, shp) * k / C > dw_chunk[1 if n.W.shape[2] > 1 else 2]:
+                k //= 2
+            assert C % k == 0 and k * k * n.W.shape[2] * n.W.shape[3] * 12 % 64 == 0, ('depthwise chunk', n.out, C, k)
+            new, parts = [], []
+            for g0 in range(0, C, k):
+                v, o = f'{n.out}#in{g0}', f'{n.out}#{g0}'
+                new.append(view_node(n.ins[0], v, ch0=g0, nch=k))
+                res = None
+                if n.res:
+                    res = f'{n.out}#res{g0}'
+                    new.append(view_node(n.res, res, ch0=g0, nch=k))
+                c = conv_node([v] + ([res] if res else []), o, n.W[g0:g0 + k, g0:g0 + k], n.b[g0:g0 + k],
+                              (n.sh, n.sw), (n.ph, n.pw), n.act, res, n.preact)
+                new.append(c)
+                parts.append(o)
+            new.append(Node('concat', parts, n.out))
+            nodes[i:i + 1] = new
+            i += len(new) - 1
+        elif (n.kind == 'conv' and n.W.shape[2] == n.W.shape[3] > 5 and shp[n.ins[0]][1:] == n.W.shape[2:]
+              and n.ph == n.pw == 0 and n.sh == n.sw == 1):
+            K = n.W.shape[2]
+            assert K <= MAX_KW and not n.res, ('a whole-map kernel', n.out, K)
+            new, chain = [], None
+            for r in range(K):
+                v, last = f'{n.out}#row{r}', r == K - 1
+                new.append(view_node(n.ins[0], v, r0=r, nr=1))
+                out = n.out if last else f'{n.out}#sum{r}'
+                c = conv_node([v] + ([chain] if chain else []), out, n.W[:, :, r:r + 1, :],
+                              n.b if last else np.zeros(n.W.shape[0]), (1, 1), (0, 0),
+                              n.act if last else None, chain, preact=False)
+                c.out16 = not last
+                new.append(c)
+                chain = out
+            nodes[i:i + 1] = new
+            i += len(new) - 1
+        elif n.kind == 'conv' and n.sh != n.sw:
             assert n.sw == 1, ('a column stride', n.out)
             full = n.out + '#full'
             v = view_node(full, n.out, rs=n.sh)

@@ -6,7 +6,8 @@ each of a detector's class channels is to the camera (human, vehicle,
 animal), and the "model" block -- name, revision, output type, labels (a
 text model's charset), input, uncertain range and files with their sha256;
 for a model whose maps the camera decodes by a description ("decode", the
-face detectors'), that and "outputs", each output's shape and scale. Adapted from
+face detectors' and the face recognizer's), that and "outputs", each
+output's shape and scale. Adapted from
 OpenIPC/xmnpu-models' scripts/manifest.py; there are no operating points
 ("presets") yet, so the camera uses its default thresholds.
 
@@ -19,7 +20,7 @@ import struct
 import sys
 from pathlib import Path
 
-OUTPUTS = {"boxes", "quads", "text", "classes", "mask", "faces"}
+OUTPUTS = {"boxes", "quads", "text", "classes", "mask", "faces", "embedding"}
 CLASSES = {"human", "vehicle", "animal", "other"}
 
 
@@ -56,8 +57,8 @@ def check(name, m):
         raise SystemExit(f"{name}: rev must be a positive integer")
     if not m.get("files"):
         raise SystemExit(f"{name}: no files")
-    if m["output"] == "faces" and not m.get("decode"):
-        raise SystemExit(f"{name}: a face detector needs its decode")
+    if m["output"] in ("faces", "embedding") and not m.get("decode"):
+        raise SystemExit(f"{name}: a face detector or recognizer needs its decode")
 
 
 def main():

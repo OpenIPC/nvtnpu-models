@@ -1,4 +1,4 @@
-# compile.py <model.onnx> <calibration dir> <out.nvtm> [image|signed|yuv]
+# compile.py <model.onnx> <calibration dir> <out.nvtm> [image|signed|yuv] [dw-chunk]
 #
 # Compiles an ONNX network for the NT9856x CNN engine: calibrates every
 # tensor on the calibration set, quantizes (int8 activations, 12-bit
@@ -34,8 +34,8 @@ def load_image(path, H, W):
     return cv2.resize(cv2.imread(path), (W, H), interpolation=cv2.INTER_AREA)[:, :, ::-1].transpose(2, 0, 1).copy()
 
 
-def network(onnx_path, mode):
-    nodes, inp, shape, outs = ir.load(onnx_path)
+def network(onnx_path, mode, dw_chunk=None):
+    nodes, inp, shape, outs = ir.load(onnx_path, dw_chunk)
     if mode == 'yuv':
         ir.drop_input_yuv(nodes, inp)
     return nodes, inp, shape, outs
@@ -66,7 +66,7 @@ def in_scale(mode):
 
 def compile_model(onnx_path, scales):
     mode = scales.get('#input', 'image')
-    nodes, inp, shape, outs = network(onnx_path, mode)
+    nodes, inp, shape, outs = network(onnx_path, mode, scales.get('#dw_chunk'))
     q = {n.out: quant.qconv(n, scales, outs) for n in nodes if n.kind == 'conv'}
     A, loc, shp, layers, counts = emit.emit(nodes, q, inp, shape, outs, image_input=mode == 'image')
     prog_off = A.alloc(len(layers) * (len(ll.REGS) + 1) * 8)
@@ -90,15 +90,18 @@ def calibration(cal_dir, H, W):
     return [load_image(p, H, W) for p in imgs]
 
 
-def main(onnx_path, cal_dir, out, mode='image'):
+def main(onnx_path, cal_dir, out, mode='image', dw_chunk=None):
     assert mode in MODES, mode
-    nodes, inp, shape, outs = network(onnx_path, mode)
+    dw_chunk = [int(v) for v in dw_chunk.split(',')] if dw_chunk else None
+    nodes, inp, shape, outs = network(onnx_path, mode, dw_chunk)
     pics = calibration(cal_dir, shape[2], shape[3])
     assert pics, 'no calibration pictures'
     amax = quant.calibrate(nodes, inp, [as_input(p, mode) * in_scale(mode) for p in pics])
     scales = quant.scales(nodes, inp, outs, amax, in_scale(mode))
     if mode != 'image':
         scales['#input'] = mode
+    if dw_chunk:
+        scales['#dw_chunk'] = dw_chunk
     A, prog_off, prog, relocs, tensors, counts, _ = compile_model(onnx_path, scales)
     nvtm.write(out, A.size, prog_off, prog, A.blobs, relocs, tensors)
     json.dump(scales, open(out + '.scales.json', 'w'), indent=0, sort_keys=True)
@@ -107,4 +110,4 @@ def main(onnx_path, cal_dir, out, mode='image'):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:5])
+    main(*sys.argv[1:6])

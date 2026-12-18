@@ -1,5 +1,5 @@
 {
- "_": "What each model is, for anything that handles its outputs without knowing it: scripts/manifest.py writes each entry into <name>.json, the detector's class per output channel as \"classes\" and the rest as its \"model\" block, with the sha256 of its files. uncertain is the score range a result is doubtful in: for yolov8n, until operating points are measured on this engine, the range of majestic's default thresholds; for the plate networks, xmnpu-models' for the same networks. rev goes up whenever a file of the model changes. A face detector's decode (output \"faces\") is described in its \"decode\" block, with each output's shape and scale read from the .nvtm (scripts/yunet_eval.py's decode() is the reference): for YuNet, uncertain is the range between OpenCV's FaceDetectorYN thresholds in common use, 0.6 and opencv_zoo's 0.9.",
+ "_": "What each model is, for anything that handles its outputs without knowing it: scripts/manifest.py writes each entry into <name>.json, the detector's class per output channel as \"classes\" and the rest as its \"model\" block, with the sha256 of its files. uncertain is the score range a result is doubtful in: for yolov8n, until operating points are measured on this engine, the range of majestic's default thresholds; for the plate networks, xmnpu-models' for the same networks. rev goes up whenever a file of the model changes. A face detector's decode (output \"faces\") is described in its \"decode\" block, with each output's shape and scale read from the .nvtm (scripts/yunet_eval.py's decode() is the reference): for YuNet, uncertain is the range between OpenCV's FaceDetectorYN thresholds in common use, 0.6 and opencv_zoo's 0.9. A face recognizer (output \"embedding\") is described the same way: its \"decode\" block says how the face is aligned (scripts/sface_crops.py align() is the reference), and that the embedding is compared by cosine; uncertain is the cosine range in which deepface's portrait pairs of the same and of different persons overlap (FP32 on all its pairs whose faces YuNet finds: the same person's least 0.253, different persons' most 0.361), OpenCV's 0.363 at its top.",
  "yolov8n": {
   "rev": 1,
   "output": "boxes",
@@ -229,6 +229,55 @@
   },
   "files": [
    "yunet-320x192.nvtm"
+  ]
+ },
+ "sface-112": {
+  "rev": 1,
+  "output": "embedding",
+  "labels": [
+   "face"
+  ],
+  "input": {
+   "w": 112,
+   "h": 112,
+   "format": "rgb_planar_signed"
+  },
+  "uncertain": [
+   0.25,
+   0.37
+  ],
+  "decode": {
+   "kind": "sface",
+   "align": "the similarity transform (rotation, one scale, shift; least squares, no reflection) taking YuNet's five landmarks (right eye, left eye, nose tip, right mouth corner, left mouth corner) nearest to the template, then a bilinear warp to 112 x 112, outside the picture black",
+   "template": [
+    [
+     38.2946,
+     51.6963
+    ],
+    [
+     73.5318,
+     51.5014
+    ],
+    [
+     56.0252,
+     71.7366
+    ],
+    [
+     41.5493,
+     92.3655
+    ],
+    [
+     70.7299,
+     92.2041
+    ]
+   ],
+   "input": "planar R, G, B, each int8 = pixel - 128",
+   "embedding": "embedding: 128 x 1 x 1, value = int16 element * the output's scale; divide by its length (L2)",
+   "match": "cosine of two embeddings (the dot product of the normalized ones)",
+   "threshold": 0.363
+  },
+  "files": [
+   "sface-112.nvtm"
   ]
  }
 }

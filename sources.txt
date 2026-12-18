@@ -4,3 +4,72 @@ coco128.zip  61e5e3028863d8ffc3b81d6a514603954889f0edd5e4b44c4ce60b2da99aeb8e  h
 lpr-world-v2-onnx.tar.gz  c547d5aeae51273855d4cbe0be4246eae41903cf8e43dd7e8ab92be9e905b274  https://github.com/OpenIPC/sgsnpu-models/releases/download/lpr-world-v2-onnx/lpr-world-v2-onnx.tar.gz
 dejavu-fonts-ttf-2.37.zip  7576310b219e04159d35ff61dd4a4ec4cdba4f35c00e002a136f00e96a908b0a  https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip
 face_detection_yunet_2023mar.onnx  8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  https://media.githubusercontent.com/media/opencv/opencv_zoo/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+face_recognition_sface_2021dec.onnx  0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79  https://media.githubusercontent.com/media/opencv/opencv_zoo/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+# deepface's test portraits (serengil/deepface, MIT, tests/unit/dataset, pinned to
+# commit dca53cb) and its list of pairs of them, the same person or not: what the
+# face recognizer is calibrated on and checked with (sface.sh). Used at build time
+# only: no picture of them is in a model, in this repository or in a release.
+# Optional ("?"): without all of them, sface-112 is calibrated on the COCO128
+# calibration pictures' faces instead and checked without pairs.
+?deepface/master.csv  fa61f66409a9832a831f77496c57e7dd3e029e4caea63a91793c0fbc0f388c68  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/master.csv
+?deepface/img1.jpg  897c073e8af7c297cf179fadf4f59538d1efa17722679447475463d61c72bac3  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img1.jpg
+?deepface/img2.jpg  b43c2b1c32553f6fd87ecfdb9eceebd07ffb0139dfe9f4a68bd8ff07b066d136  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img2.jpg
+?deepface/img3.jpg  99379580084327f343cbeb8f02b003618ee37871c5781ec26044178a374b3138  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img3.jpg
+?deepface/img4.jpg  e768a47e85ff53b637f868817e6a489185fe914dad1f780be6e3fe853d0b4e2c  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img4.jpg
+?deepface/img5.jpg  a2d3fba5f4773f496cdd2fd1c8353cc3ce309ecc83ce59de0c7e715a9e3a1243  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img5.jpg
+?deepface/img6.jpg  55aa6c46b9ebd87ac2332892cc055dc414c28e5f16ccca762016213cd7a60934  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img6.jpg
+?deepface/img7.jpg  36530bf4e0135d9f0d7c2554afa2be50ba66da328616bced2904129ffb07589f  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img7.jpg
+?deepface/img8.jpg  4af18d79ce7124fd13a36cadc406e0d2a135602b5946b51afdbd739dbad8313a  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img8.jpg
+?deepface/img9.jpg  9bd61146377aec0e9e882ce111a1ca80d91b1d4b89c794273e3994ce65e1834d  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img9.jpg
+?deepface/img10.jpg  be61f855c9498d351c3b3c6c3c05f8671199ce84e8198c834de8eaf8f5ce140d  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img10.jpg
+?deepface/img11.jpg  c7973a7bc764f40b27ba929448f21a24caa4706a508c97a9317dee06580056f4  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img11.jpg
+?deepface/img12.jpg  f40ad637226eca54738b04c0940be06cd8504cd89d03161dd1f82c98a8dcf063  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img12.jpg
+?deepface/img13.jpg  008abcc9464f39cdd8d0f097b54e5d6fc064073b07cc2917f80d787351563190  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img13.jpg
+?deepface/img14.jpg  3d648be13e536f7f7b8c15bc14124bf580e4ad955aace23cb07350bba31ccb4a  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img14.jpg
+?deepface/img15.jpg  c9f50e3505e50cb8446b032c022eef578653fd8ba498b21924f598b306732636  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img15.jpg
+?deepface/img16.jpg  f38be512225744585f09cd6a69e227f3809206093e247436b471c31918bedb43  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img16.jpg
+?deepface/img17.jpg  73662db96b2d5a453832cca9909d2956aaa0b8831123c531865ea9e47ff643d9  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img17.jpg
+?deepface/img18.jpg  a50a7aec94ae4ad9f65c7570580d949d436a96d977abba6190b99f59cd8655a6  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img18.jpg
+?deepface/img19.jpg  121c9b2caf53952e90817565d02b474a0e962bfb04f435432349dbc24e9846b6  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img19.jpg
+?deepface/img20.jpg  1f9eb108651fc5f2fb2fc40193c3299f798e862fa259b343c53863d063020950  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img20.jpg
+?deepface/img21.jpg  06d9079dae415b116d624e0aa2812f59bf175268e04aedd1ed43bb2ffe2f8606  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img21.jpg
+?deepface/img22.jpg  8ee7e7b9090daa071d26d98c0077c74827aa237a5942b4586a7b69a5a8884104  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img22.jpg
+?deepface/img23.jpg  cdf08cb1a3cb27c96e662bcc9b5b42e15cc9dc676dd5e76b3438a69ab5631a60  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img23.jpg
+?deepface/img24.jpg  80cdb94f1fe473d85b8c22bf7f79c72637d715070549d23028a2a80c0256507c  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img24.jpg
+?deepface/img25.jpg  1a9bde669f44d9855b653e3f2d3399cf7696cf267f0ef5263265e73bd77dd923  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img25.jpg
+?deepface/img26.jpg  ce7e8cac876490264a235eb2634d9a228e75c853d0cf46b9ef48065382bfda34  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img26.jpg
+?deepface/img27.jpg  798999e0a0a6cc26656ead780f01afbf9b2a3fd28640c69ad20b11bce4cbbac4  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img27.jpg
+?deepface/img28.jpg  5a714455912366d609c68961f050daef857736a3e064be4987488477bc4f59c1  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img28.jpg
+?deepface/img29.jpg  25926edd3b72f1220a4ccf6e0814e994e4134dbe0961093ba6b4e02ce4590330  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img29.jpg
+?deepface/img30.jpg  88399f082f008097494a02b1a15ea31ededf23348f9978e39d800ca38f97c90a  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img30.jpg
+?deepface/img31.jpg  57967cfcd2cf121a5a21b416b46004f3a9fbb063310652bf570b3de3947b37f7  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img31.jpg
+?deepface/img32.jpg  f5dda7229cad593825960ff06bb93a82ec277e2eaee85638f87a2835a428c631  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img32.jpg
+?deepface/img33.jpg  9b9fc57883738357c1313366f0f5978a58431d57df7eb9d93bdbbd6be6c6cb45  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img33.jpg
+?deepface/img34.jpg  f3d102fe7d08c51b3233acefde879e8efa631a7b699f46feaa31ca01ff4e59d1  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img34.jpg
+?deepface/img35.jpg  34f64c009e6c4b15439c10d28a63f50427f63b6ebdb523c33b55bce6d6b496a8  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img35.jpg
+?deepface/img36.jpg  4177a4d66505070d0533f99342c54e0a49defd8216b02f21ee762273a7068c1c  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img36.jpg
+?deepface/img37.jpg  8a2b953c01ab1385e9ad175dbb9729241659f3834329d54ecb56750ee89a87ae  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img37.jpg
+?deepface/img38.jpg  523a9b2f282f271bcf0074b94cdc80d5ea4cc40a702bbde031440dd27de8a905  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img38.jpg
+?deepface/img39.jpg  069ad58967857cc2f12d36ae8b40565b46e5f5f3a22d4268ae2ec53a4cff3eed  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img39.jpg
+?deepface/img40.jpg  6fed99b8e515a631fb607b615594e1e4d1352cf460c21f974d57870fc4c59acd  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img40.jpg
+?deepface/img41.jpg  8cbe17656785b1cf626e53bff11c4b78aaec4137e2cba435583784fb0f63201e  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img41.jpg
+?deepface/img42.jpg  98e26cfe55a0e4341ffac6b7e70bebc52bb62f80efd5762cf04af23b288b5604  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img42.jpg
+?deepface/img43.jpg  d57f7d092e219a903d93efb474674b974e524b5322dd0946ece9af4412546033  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img43.jpg
+?deepface/img44.jpg  fb8455f1d08242a62ea32c74cb5824fb7edc60e093f5ae7ef0554739f4cead9e  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img44.jpg
+?deepface/img45.jpg  354a9060623e5188e1e5c466118198c2ed781a9d54ad9be79709bd1aced11e17  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img45.jpg
+?deepface/img46.jpg  8dbaffbc8def1b4ed693c68340990c037cd04a8e763e5b1d3442e532df50cc0e  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img46.jpg
+?deepface/img47.jpg  9953c4c352ba6027367e3a36f23afc44f30b33d896104c073c4bc99b9f07af3a  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img47.jpg
+?deepface/img48.jpg  e02dfee3f3c05c0e0b3852f079adb84b5dc7c25d9aa1cbd5b63fe46a65f9b74a  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img48.jpg
+?deepface/img49.jpg  9fbfd108597f42e7b7f04c4b0e0070b74c0dc1dba06208abed70166a30da7615  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img49.jpg
+?deepface/img50.jpg  aba7ca02f2dec29207fa9d080b256361ab92162ce68b9bc1ec7d0a961e22ce25  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img50.jpg
+?deepface/img51.jpg  1a7e9e7a90b5f335d3bb0f89a837dae1e4f9789a4c7aca3f15d983e881572d28  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img51.jpg
+?deepface/img53.jpg  0f7a87b6e50c978417e919387afcbbace944f5c50aee8cd2b073d0d6c504cef2  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img53.jpg
+?deepface/img54.jpg  eba926c903809bcb749c9cfcda9a70db4c31ed8e960f04990c5efec97ead7b54  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img54.jpg
+?deepface/img55.jpg  c21eabe40bb56c9a9bba94ccfecc7ed9424d55cb28cb1b61404d333de258cceb  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img55.jpg
+?deepface/img56.jpg  cd8168f16e1fdb6c0e570a8ce0c65bef315088dc0956575a16b6ffbb2b36566a  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img56.jpg
+?deepface/img57.jpg  17f52a4d10787c754e25518d11882f64887a1277b6c5690f7500f66c87c6c54c  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img57.jpg
+?deepface/img58.jpg  e5ff4ee133b86a3f2816ec5bd7b1ed877c951f797f4c2dfc6fea249b5ab1df93  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img58.jpg
+?deepface/img59.jpg  4f763480eb22a185ebde7daccda2c7ae3c26c69e9c3b79730ec7777f1894ec24  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img59.jpg
+?deepface/img61.jpg  ab90b6170c3717f97f156441b7cad1592833c54b7bd6de25dc289b79433df4ca  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img61.jpg
+?deepface/img62.jpg  deac66b91b39393eae8a64d7f81bf509e531792a84313614ed22913981903044  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img62.jpg
+?deepface/img67.jpg  74206f3d1509ea8307ef114a49c61653aff1a7930995aa68cccd08cb0149013c  https://raw.githubusercontent.com/serengil/deepface/dca53cb0352353ffe846063c5a1bc44630f49476/tests/unit/dataset/img67.jpg

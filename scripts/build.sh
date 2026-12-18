@@ -11,7 +11,9 @@
 #      calibrated on the persons of those images, or on the images whole,
 #      and checked by yunet_eval.py on the rest, into face_eval.md)
 #   5. the licence-plate networks (lpr.sh), checked into lpr_eval.md
-#   6. <name>.json beside each model (manifest.py), the YuNet licence, and SHA256SUMS
+#   6. the face recognizer (sface.sh), checked into sface_eval.md
+#   7. <name>.json beside each model (manifest.py), the YuNet and SFace
+#      licences, and SHA256SUMS
 set -euo pipefail
 src=$(cd "$(dirname "$0")/.." && pwd)
 out=$(readlink -f "${1:-$src/out}")
@@ -19,7 +21,7 @@ cache=$src/.cache cal=${CAL_IMAGES:-24} n_eval=${EVAL_IMAGES:-0}
 # Everything generated, fresh: images, models, scores. A reused directory must not
 # feed one run's images or failures into the next, nor leave a model to be published.
 rm -rf "${out:?}/onnx" "${out:?}/images" "${out:?}/lpr" "${out:?}/faces" "$out"/*.nvtm "$out"/*.nvtm.scales.json "$out"/*.json \
-	"$out"/*.bin "$out"/*-LICENSE.txt "$out/eval.md" "$out/face_eval.md" "$out/lpr_eval.md" "$out/failed" "$out/SHA256SUMS"
+	"$out"/*.bin "$out"/*-LICENSE.txt "$out/eval.md" "$out/face_eval.md" "$out/lpr_eval.md" "$out/sface_eval.md" "$out/failed" "$out/SHA256SUMS"
 mkdir -p "$cache" "$out/onnx" "$out/images/cal" "$out/images/eval"
 
 bash "$src/scripts/fetch.sh" "$src/sources.txt" "$cache"
@@ -69,8 +71,11 @@ done
 cat "$out/eval.md" "$out/face_eval.md"
 [ ! -s "$out/failed" ] || { echo "failed the int8 check: $(cat "$out/failed")"; exit 1; }
 bash "$src/scripts/lpr.sh" "$out" "$cache"
+bash "$src/scripts/sface.sh" "$out" "$cache"
 python3 "$src/scripts/manifest.py" "$out"
-# the YuNet weights' MIT notice goes with the models compiled from them
+# the YuNet weights' MIT notice and SFace's Apache-2.0 licence go with the
+# models compiled from them
 cp "$src/licenses/yunet-LICENSE" "$out/yunet-LICENSE.txt"
+cp "$src/licenses/sface-LICENSE" "$out/sface-LICENSE.txt"
 # what a release carries: the models and their manifests, not the calibration beside them
-cd "$out" && sha256sum ./*.nvtm ./*.bin $(ls ./*.json | grep -v '\.scales\.json$') ./yunet-LICENSE.txt | sed 's# \./# #' > SHA256SUMS && cat SHA256SUMS
+cd "$out" && sha256sum ./*.nvtm ./*.bin $(ls ./*.json | grep -v '\.scales\.json$') ./yunet-LICENSE.txt ./sface-LICENSE.txt | sed 's# \./# #' > SHA256SUMS && cat SHA256SUMS

@@ -41,6 +41,8 @@ jobs:
           cmp out/yunet-160x160.nvtm again.nvtm
           python3 scripts/compile.py out/onnx/yunet-320x192.onnx out/images/cal again.nvtm
           cmp out/yunet-320x192.nvtm again.nvtm
+          python3 scripts/compile.py out/onnx/sface-112.onnx out/faces/sface/cal again.nvtm signed 8,58000000,30000000
+          cmp out/sface-112.nvtm again.nvtm
 
       - uses: actions/upload-artifact@v4
         with:
@@ -53,4 +55,5 @@ jobs:
             out/eval.md
             out/face_eval.md
             out/lpr_eval.md
+            out/sface_eval.md
           retention-days: 7

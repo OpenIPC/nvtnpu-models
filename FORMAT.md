@@ -24,7 +24,8 @@ planar `C x H x W` at its offset. The value an element stands for is
 
 - flags 1 | 4, scale 1/255: R, G, B as uint8 (yolov8n);
 - flags 1 | 2, scale 1/128: int8 pixel - 128, the network's (pixel - 128) /
-  128 (the plate STN and recognizer: the crop's Y, U, V less 128);
+  128 (the plate STN and recognizer: the crop's Y, U, V less 128; the face
+  recognizer: the aligned face's R, G, B less 128);
 - flags 1 | 2 | 8, scale 1/128: int8 Y, U, V less 128, BT.601 full range,
   chroma spread to full size: a network whose own first layer turned RGB into
   that, with the layer left out (the plate spotter), so the camera's NV12

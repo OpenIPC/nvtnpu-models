@@ -44,6 +44,21 @@ convolutions: `ir.load`'s Add), and layers whose input has zero channels
 with zero weights (`ir.pad_streams`). Until they are, the face detectors
 are checked on the recorders, not on the cameras.
 
+The face recognizer (`sface-112.nvtm`) was run on an NT98332 by
+OpenIPC/vigil's recorder, through the same driver: six aligned faces of
+its eval set came out within cosine 0.989 to 0.997 of FP32's embeddings
+(mean 0.993; the simulator's over all 66 eval faces, 0.994), in 17.2 to
+17.8 ms a face, the CNN's run with its cache work and the copy in. That
+is the first run on silicon of what only it does: a pre-activation that is
+a plain ReLU (slope 0) with an int8 eltwise input, a channel slice of the
+same tensor the layer reads (its PReLUs); 1x7 passes over one row of a
+7 x 7 map, read through the channel strides, adding the last pass's int16
+sum (its fully connected layer); and 143 layers in one program. Its
+outputs were compared with FP32's, not with the simulator's byte for byte,
+and the six faces ran through a build calibrated on deepface's portraits
+and the COCO faces together (`README.md`), whose program is the same and whose scales
+differ (simulator: cosine 0.9946 against this build's 0.9944).
+
 ## Data
 
 - Feature maps are planar: channel `c`, row `y`, column `x` of a `C x H x W`
